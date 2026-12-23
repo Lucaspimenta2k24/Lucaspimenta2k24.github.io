@@ -281,6 +281,7 @@
       <div class="tiles">
         <div class="tile"><b id="tReg">0</b><span>registros</span></div>
         <div class="tile"><b id="tEmp">0</b><span>empregados</span></div>
+        <div class="tile"><b id="tBase">0</b><span>empregados com base de IRRF</span></div>
         <div class="tile"><b id="tSoma">0,00</b><span>soma da base IRRF (rubrica base)</span></div>
         <div class="tile warn" id="tileAl"><b id="tAl">0</b><span>linhas com alerta</span></div>
       </div>
@@ -1140,6 +1141,7 @@
   function rubricasExtra() { return { adt: $('rubAdt').value, calc: $('rubCalc').value, inssAnt: $('rubInss').value, irrfAnt: $('rubIrrf').value }; }
 
   function consolidar(brutos) {
+    brutos.forEach(function (r, i) { r._g = i; });
     linhas = IRRF.expandirRubricas(brutos, rubricasExtra());
     ordem = { col: null, dir: 1 };
     filtro = 'todas';
@@ -1212,15 +1214,23 @@
     var al = [];
     if (!String(r['Código Empregado'] || '').trim()) al.push('Sem código de empregado');
     if (isNaN(numBR(r['Base IRRF']))) al.push('Valor fora do formato 0,00');
-    else if (String(r['Código Rubrica']).trim() === $('rubrica').value.trim() && numBR(r['Base IRRF']) === 0) al.push('Base IRRF zerada');
     if (!/^(0[1-9]|1[0-2])\/\d{4}$/.test(String(r['Competência'] || '').trim())) al.push('Competência inválida');
     return al;
   }
+  function grupo(r) { return r._g !== undefined ? 'g' + r._g : [r['Empresa'], r['Código Empregado'], r['CPF'], r['Arquivo Origem']].join('|'); }
+  function empComBase() {
+    var rub = $('rubrica').value.trim(), set = {};
+    linhas.forEach(function (r) {
+      if (String(r['Código Rubrica']).trim() === rub) { var n = numBR(r['Base IRRF']); if (!isNaN(n) && n > 0) set[grupo(r)] = 1; }
+    });
+    return set;
+  }
+  function totalGrupos() { var s = {}; linhas.forEach(function (r) { s[grupo(r)] = 1; }); return Object.keys(s).length; }
   function visiveis() {
     var termo = $('busca').value.trim().toLowerCase();
-    var rub = $('rubrica').value.trim();
+    var comBase = filtro === 'base' ? empComBase() : null;
     var v = linhas.filter(function (r) {
-      if (filtro === 'base' && String(r['Código Rubrica']).trim() !== rub) return false;
+      if (filtro === 'base' && !comBase[grupo(r)]) return false;
       if (filtro === 'alerta' && !alertasDe(r).length) return false;
       if (termo && !COLUNAS.some(function (c) { return String(r[c] === undefined ? '' : r[c]).toLowerCase().indexOf(termo) !== -1; })) return false;
       return true;
@@ -1297,7 +1307,7 @@
       tr.appendChild(td); tbody.appendChild(tr);
     }
     $('rodape').textContent = vis.length > LIM
-      ? 'Mostrando as primeiras ' + LIM + ' de ' + vis.length + ' linhas. Use a busca ou os filtros para chegar às demais. O TXT segue a opção Todas ou Só base IRRF, e o CSV inclui todas as linhas.'
+      ? 'Mostrando as primeiras ' + LIM + ' de ' + vis.length + ' linhas. Use a busca ou os filtros para chegar às demais. O TXT segue a opção Todas ou Só base IRRF (nessa, aparecem todas as rubricas dos empregados com base), e o CSV inclui todas as linhas.'
       : (vis.length ? vis.length + ' de ' + linhas.length + ' linhas exibidas.' : '');
   }
 
@@ -1311,6 +1321,7 @@
     });
     $('tReg').textContent = linhas.length;
     $('tEmp').textContent = Object.keys(emp).length;
+    $('tBase').textContent = Object.keys(empComBase()).length + ' de ' + totalGrupos();
     $('tSoma').textContent = fmtBR(soma);
     $('tAl').textContent = al;
     $('tileAl').style.display = al ? '' : 'none';
@@ -1318,16 +1329,20 @@
   }
 
   function linhasTxt() {
-    var rub = $('rubrica').value.trim();
-    return filtro === 'base' ? linhas.filter(function (r) { return String(r['Código Rubrica']).trim() === rub; }) : linhas;
+    if (filtro !== 'base') return linhas;
+    var cb = empComBase();
+    return linhas.filter(function (r) { return cb[grupo(r)]; });
   }
   function atualizarTxt() {
     var l = linhasTxt();
     $('txtPrev').textContent = l.slice(0, 6).map(IRRF.gerarLinhaPosicional).join('');
     var n = l.length + (l.length === 1 ? ' linha' : ' linhas');
-    $('txtInfo').textContent = filtro === 'base'
-      ? 'O TXT terá ' + n + ': só a rubrica base ' + $('rubrica').value.trim() + '. Para incluir todas as rubricas, marque "Todas".'
-      : 'O TXT terá ' + n + ': todas as rubricas. Para gerar só a base IRRF, marque "Só base IRRF".';
+    if (filtro === 'base') {
+      var com = Object.keys(empComBase()).length, tot = totalGrupos();
+      $('txtInfo').textContent = 'O TXT terá ' + n + ': ' + com + ' de ' + tot + ' empregados, só os que têm base de IRRF, com todas as rubricas. ' + (tot - com === 1 ? '1 fica de fora' : (tot - com) + ' ficam de fora') + '. Para incluir todos, marque "Todas".';
+    } else {
+      $('txtInfo').textContent = 'O TXT terá ' + n + ': todos os empregados, com todas as rubricas. Para gerar só quem tem base de IRRF, marque "Só base IRRF".';
+    }
   }
 
   function atualizarResumo() {
@@ -1348,7 +1363,7 @@
   $('addLinha').addEventListener('click', function () {
     var r = {};
     COLUNAS.forEach(function (c) { r[c] = ''; });
-    r['Empresa'] = $('empresa').value.trim(); r['Competência'] = $('competencia').value.trim(); r['Código Rubrica'] = $('rubrica').value.trim(); r['Base IRRF'] = '0,00'; r['Arquivo Origem'] = 'manual';
+    r['Empresa'] = $('empresa').value.trim(); r['Competência'] = $('competencia').value.trim(); r['Código Rubrica'] = $('rubrica').value.trim(); r['Base IRRF'] = '0,00'; r['Arquivo Origem'] = 'manual'; r._g = 'm' + Date.now();
     linhas.push(r);
     filtro = 'todas'; document.querySelectorAll('.seg button').forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-f') === 'todas' ? 'true' : 'false'); });
     $('busca').value = '';
@@ -1374,7 +1389,7 @@
     acao();
   }
   $('baixarTxt').addEventListener('click', function () {
-    if (!linhasTxt().length) { toast('Nenhuma linha da rubrica base para gerar o TXT.'); return; }
+    if (!linhasTxt().length) { toast('Nenhum empregado com base de IRRF para gerar o TXT.'); return; }
     conferirAntes(linhasTxt(), function () { baixar('importacao_irrf.txt', txtCompleto(), 'text/plain;charset=utf-8'); });
   });
   $('baixarCsv').addEventListener('click', function () {
