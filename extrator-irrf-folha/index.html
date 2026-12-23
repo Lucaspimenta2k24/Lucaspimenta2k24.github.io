@@ -307,6 +307,7 @@
       <div class="row" style="margin-top:12px">
         <button class="btn quiet sm" id="copiarTxt" type="button"><svg class="i"><use href="#i-copy"/></svg>Copiar TXT</button>
       </div>
+      <p class="hint" id="txtInfo" style="margin-top:12px"></p>
       <details class="more" style="margin-top:14px" id="prevTxt">
         <summary><svg class="i"><use href="#i-chev"/></svg>Ver as primeiras linhas do TXT</summary>
         <pre class="mono" id="txtPrev"></pre>
@@ -1296,7 +1297,7 @@
       tr.appendChild(td); tbody.appendChild(tr);
     }
     $('rodape').textContent = vis.length > LIM
-      ? 'Mostrando as primeiras ' + LIM + ' de ' + vis.length + ' linhas. Use a busca ou os filtros para chegar às demais. O download inclui todas as linhas.'
+      ? 'Mostrando as primeiras ' + LIM + ' de ' + vis.length + ' linhas. Use a busca ou os filtros para chegar às demais. O TXT segue a opção Todas ou Só base IRRF, e o CSV inclui todas as linhas.'
       : (vis.length ? vis.length + ' de ' + linhas.length + ' linhas exibidas.' : '');
   }
 
@@ -1313,9 +1314,20 @@
     $('tSoma').textContent = fmtBR(soma);
     $('tAl').textContent = al;
     $('tileAl').style.display = al ? '' : 'none';
-    var prev = linhas.slice(0, 6).map(IRRF.gerarLinhaPosicional).join('');
-    var regua = '0         1         2         3         4         5         6\n0123456789012345678901234567890123456789012345678901234567890123456789\n';
-    $('txtPrev').textContent = prev ? (prev) : '';
+    atualizarTxt();
+  }
+
+  function linhasTxt() {
+    var rub = $('rubrica').value.trim();
+    return filtro === 'base' ? linhas.filter(function (r) { return String(r['Código Rubrica']).trim() === rub; }) : linhas;
+  }
+  function atualizarTxt() {
+    var l = linhasTxt();
+    $('txtPrev').textContent = l.slice(0, 6).map(IRRF.gerarLinhaPosicional).join('');
+    var n = l.length + (l.length === 1 ? ' linha' : ' linhas');
+    $('txtInfo').textContent = filtro === 'base'
+      ? 'O TXT terá ' + n + ': só a rubrica base ' + $('rubrica').value.trim() + '. Para incluir todas as rubricas, marque "Todas".'
+      : 'O TXT terá ' + n + ': todas as rubricas. Para gerar só a base IRRF, marque "Só base IRRF".';
   }
 
   function atualizarResumo() {
@@ -1330,7 +1342,7 @@
     b.addEventListener('click', function () {
       filtro = b.getAttribute('data-f');
       document.querySelectorAll('.seg button').forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
-      desenharTabela();
+      desenharTabela(); atualizarTxt();
     });
   });
   $('addLinha').addEventListener('click', function () {
@@ -1354,26 +1366,30 @@
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
   }
   function csvCampo(v) { var s = v === undefined || v === null ? '' : String(v); return /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
-  function txtCompleto() { return linhas.map(IRRF.gerarLinhaPosicional).join(''); }
+  function txtCompleto() { return linhasTxt().map(IRRF.gerarLinhaPosicional).join(''); }
 
-  function conferirAntes(acao) {
-    var al = linhas.filter(function (r) { return alertasDe(r).length; }).length;
+  function conferirAntes(lista, acao) {
+    var al = lista.filter(function (r) { return alertasDe(r).length; }).length;
     if (al) toast(al + (al === 1 ? ' linha tem' : ' linhas têm') + ' alerta. O arquivo foi gerado mesmo assim.');
     acao();
   }
-  $('baixarTxt').addEventListener('click', function () { conferirAntes(function () { baixar('importacao_irrf.txt', txtCompleto(), 'text/plain;charset=utf-8'); }); });
+  $('baixarTxt').addEventListener('click', function () {
+    if (!linhasTxt().length) { toast('Nenhuma linha da rubrica base para gerar o TXT.'); return; }
+    conferirAntes(linhasTxt(), function () { baixar('importacao_irrf.txt', txtCompleto(), 'text/plain;charset=utf-8'); });
+  });
   $('baixarCsv').addEventListener('click', function () {
-    conferirAntes(function () {
+    conferirAntes(linhas, function () {
       var out = [COLUNAS.map(csvCampo).join(';')];
       linhas.forEach(function (r) { out.push(COLUNAS.map(function (c) { return csvCampo(r[c]); }).join(';')); });
       baixar('extrato_irrf_consolidado.csv', '\uFEFF' + out.join('\r\n') + '\r\n', 'text/csv;charset=utf-8');
     });
   });
   $('copiarTxt').addEventListener('click', async function () {
-    try { await navigator.clipboard.writeText(txtCompleto()); toast('TXT copiado.'); } catch (e) { toast('Não foi possível copiar. Use o botão de download.'); }
+    try { await navigator.clipboard.writeText(txtCompleto()); toast('TXT copiado (' + linhasTxt().length + ' linhas).'); } catch (e) { toast('Não foi possível copiar. Use o botão de download.'); }
   });
 
   carregarConfig();
+  $('rubrica').addEventListener('input', function () { if (linhas.length) { desenharTabela(); recalcular(); } });
   validarCompetencia();
   desenharLista();
   desenharTabela();
