@@ -1,145 +1,322 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Extrator inteligente de Base IRRF</title>
+<title>Extrator de Base IRRF</title>
 <style>
-  :root {
-    --bg: #090d16; --panel: #0d1322; --card: #111827; --line: #1f2a3d;
-    --neon: #00ffcc; --neon-dim: #00b386; --text: #d7fff5; --muted: #8fb8ae;
-    --warn: #ffb020; --err: #ff6b6b;
+  :root, [data-theme="dark"] {
+    --bg: #070b13; --bg2: #0b111d; --panel: #0e1626; --card: #111b2e; --card2: #15213a; --line: #1f2d47; --line2: #2a3d5e;
+    --neon: #19f0c4; --neon2: #0fb894; --neon-ink: #04251d; --text: #e6f6f2; --muted: #8aa7a0; --faint: #5f7a75;
+    --warn: #ffb938; --warn-bg: rgba(255,185,56,.10); --err: #ff6b7a; --err-bg: rgba(255,107,122,.10); --ok-bg: rgba(25,240,196,.10);
+    --glow: 0 0 0 1px rgba(25,240,196,.25), 0 8px 30px rgba(25,240,196,.10);
+    --grid: rgba(25,240,196,.04);
+  }
+  [data-theme="light"] {
+    --bg: #f3f7f6; --bg2: #eaf1ef; --panel: #ffffff; --card: #ffffff; --card2: #f3f8f7; --line: #d8e3e0; --line2: #bccfca;
+    --neon: #057a62; --neon2: #046a55; --neon-ink: #ffffff; --text: #10231f; --muted: #50706a; --faint: #7a948f;
+    --warn: #9a5b00; --warn-bg: #fff3dc; --err: #b3263a; --err-bg: #fde8eb; --ok-bg: #e2f5f0;
+    --glow: 0 0 0 1px rgba(5,122,98,.25), 0 8px 24px rgba(5,122,98,.08);
+    --grid: rgba(5,122,98,.05);
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
   html, body { margin: 0; }
-  body { background: var(--bg); color: var(--text); font-family: Inter, "Segoe UI", system-ui, Arial, sans-serif; line-height: 1.5; min-height: 100vh; }
-  h1, h2, h3 { margin: 0; color: var(--neon); }
-  a { color: var(--neon); }
-  .layout { display: grid; grid-template-columns: 320px minmax(0, 1fr); min-height: 100vh; }
-  aside { background: var(--panel); border-right: 1px solid var(--line); padding: 24px 20px; }
-  main { padding: 32px clamp(16px, 3vw, 48px) 64px; }
-  aside h2 { font-size: 18px; margin-bottom: 16px; }
-  .field { margin-bottom: 14px; }
-  .field label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
-  input[type=text], select { width: 100%; background: var(--card); color: var(--neon); border: 1px solid var(--line); padding: 10px 12px; font: inherit; border-radius: 8px; }
-  input[type=text]:focus, select:focus { outline: 2px solid var(--neon); outline-offset: 1px; border-color: var(--neon); }
-  hr { border: 0; border-top: 1px solid var(--line); margin: 20px 0; }
-  h1 { font-size: clamp(26px, 3.2vw, 38px); line-height: 1.15; margin-bottom: 8px; }
-  .lead { color: var(--text); max-width: 70ch; margin: 0 0 24px; }
-  .card { background: var(--card); border: 1px solid rgba(0,255,204,.25); border-radius: 14px; padding: 20px; margin-bottom: 20px; }
-  .drop { border: 2px dashed rgba(0,255,204,.4); border-radius: 12px; padding: 28px 16px; text-align: center; cursor: pointer; transition: background .15s, border-color .15s; }
-  .drop:hover, .drop.over { background: rgba(0,255,204,.06); border-color: var(--neon); }
-  .drop strong { color: var(--neon); }
-  .drop small { display: block; color: var(--muted); margin-top: 4px; }
-  .files { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 8px; }
-  .files li { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font-size: 14px; }
-  .files li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  button { font: inherit; cursor: pointer; }
-  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: 10px; padding: 12px 22px; font-weight: 700; color: #090d16; background: linear-gradient(135deg, var(--neon) 0%, var(--neon-dim) 100%); transition: transform .15s, box-shadow .15s; }
-  .btn:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(0,255,204,.45); }
-  .btn:disabled { opacity: .45; cursor: not-allowed; }
-  .btn.ghost { background: transparent; color: var(--neon); border: 1px solid var(--neon); }
-  .btn.small { padding: 6px 12px; font-size: 13px; border-radius: 8px; }
-  .x { background: transparent; border: 0; color: var(--err); font-size: 18px; line-height: 1; padding: 2px 8px; }
-  .row-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 16px; }
-  .msg { padding: 12px 16px; border-radius: 10px; margin-bottom: 16px; border: 1px solid; }
-  .msg.ok { border-color: var(--neon); background: rgba(0,255,204,.07); }
-  .msg.warn { border-color: var(--warn); color: var(--warn); background: rgba(255,176,32,.07); }
-  .msg.err { border-color: var(--err); color: var(--err); background: rgba(255,107,107,.07); }
-  .stats { display: flex; flex-wrap: wrap; gap: 24px; margin: 12px 0 4px; }
-  .stat b { display: block; font-size: 28px; color: var(--neon); line-height: 1.1; }
-  .stat span { font-size: 13px; color: var(--muted); }
-  .table-wrap { overflow: auto; max-height: 60vh; border: 1px solid var(--line); border-radius: 10px; }
-  table { border-collapse: collapse; width: 100%; font-size: 13px; }
-  th { position: sticky; top: 0; background: var(--panel); color: var(--neon); text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; z-index: 1; }
-  td { padding: 0; border-bottom: 1px solid var(--line); }
-  td input { width: 100%; min-width: 90px; background: transparent; border: 0; color: var(--text); padding: 7px 10px; font: inherit; }
-  td input:focus { outline: 2px solid var(--neon); outline-offset: -2px; background: var(--card); }
-  td.del { width: 36px; text-align: center; }
-  .tip { color: var(--muted); font-size: 14px; margin: 0 0 12px; }
-  .notes { color: var(--muted); font-size: 13px; margin-top: 32px; }
-  progress { width: 100%; height: 8px; accent-color: var(--neon); }
-  :focus-visible { outline: 2px solid var(--neon); outline-offset: 2px; }
-  @media (max-width: 860px) {
-    .layout { grid-template-columns: 1fr; }
-    aside { border-right: 0; border-bottom: 1px solid var(--line); }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: Inter, "Segoe UI", system-ui, -apple-system, Arial, sans-serif; line-height: 1.5; min-height: 100vh;
+    background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 36px 36px;
   }
+  h1, h2, h3, p { margin: 0; }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--neon); outline-offset: 2px; }
+  svg.i { width: 1.15em; height: 1.15em; vertical-align: -0.2em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  .top { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+  .top-in { max-width: 1480px; margin: 0 auto; padding: 14px clamp(16px, 3vw, 40px); display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+  .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .logo { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: linear-gradient(135deg, var(--neon), var(--neon2)); color: var(--neon-ink); box-shadow: var(--glow); }
+  .logo svg { width: 22px; height: 22px; }
+  .brand h1 { font-size: 18px; line-height: 1.2; font-weight: 700; }
+  .brand p { font-size: 12.5px; color: var(--muted); }
+  .steps { display: flex; gap: 6px; margin-left: auto; flex-wrap: wrap; }
+  .step { display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); font-size: 13px; color: var(--muted); }
+  .step b { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; background: var(--card2); color: var(--muted); }
+  .step.on { color: var(--text); border-color: var(--neon); }
+  .step.on b { background: var(--neon); color: var(--neon-ink); }
+  .step.done b { background: var(--ok-bg); color: var(--neon); }
+  .step.done { color: var(--text); }
+  .tools { display: flex; gap: 8px; }
+  .icon-btn { width: 38px; height: 38px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); display: grid; place-items: center; color: var(--muted); transition: color .15s, border-color .15s; }
+  .icon-btn:hover { color: var(--neon); border-color: var(--neon); }
+
+  .wrap { max-width: 1480px; margin: 0 auto; padding: 24px clamp(16px, 3vw, 40px) 72px; display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 24px; align-items: start; }
+  .wrap > * { min-width: 0; }
+  .side { position: sticky; top: 92px; max-height: calc(100vh - 110px); overflow: auto; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 20px; }
+  .card + .card { margin-top: 20px; }
+  .card h2 { font-size: 16px; display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+  .card h2 svg { color: var(--neon); }
+  .sub { color: var(--muted); font-size: 13px; }
+
+  .field { margin-bottom: 14px; }
+  .field > label { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--muted); margin-bottom: 5px; }
+  .in { width: 100%; background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; color: var(--text); transition: border-color .15s, box-shadow .15s; }
+  .in:hover { border-color: var(--line2); }
+  .in:focus { outline: none; border-color: var(--neon); box-shadow: 0 0 0 3px rgba(25,240,196,.15); }
+  .in.bad { border-color: var(--err); }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .hint.bad { color: var(--err); }
+  .sep { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
+  details.more > summary { cursor: pointer; font-size: 13px; color: var(--neon); list-style: none; display: flex; align-items: center; gap: 6px; margin-bottom: 12px; user-select: none; }
+  details.more > summary::-webkit-details-marker { display: none; }
+  details.more[open] > summary svg { transform: rotate(90deg); }
+  details.more > summary svg { transition: transform .15s; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid transparent; border-radius: 12px; padding: 11px 18px; font-weight: 650; background: linear-gradient(135deg, var(--neon), var(--neon2)); color: var(--neon-ink); transition: transform .15s, box-shadow .15s, opacity .15s; }
+  .btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 8px 22px rgba(25,240,196,.28); }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+  .btn.line { background: transparent; color: var(--neon); border-color: var(--neon); }
+  .btn.quiet { background: var(--card2); color: var(--text); border-color: var(--line); }
+  .btn.quiet:hover:not(:disabled) { border-color: var(--neon); box-shadow: none; }
+  .btn.sm { padding: 7px 12px; font-size: 13px; border-radius: 10px; }
+  .btn.big { padding: 16px 22px; font-size: 15px; flex: 1 1 260px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+
+  .drop { border: 2px dashed var(--line2); border-radius: 16px; padding: 34px 16px; text-align: center; cursor: pointer; background: var(--bg2); transition: border-color .15s, background .15s; }
+  .drop:hover, .drop.over { border-color: var(--neon); background: var(--ok-bg); }
+  .drop .ic { width: 52px; height: 52px; margin: 0 auto 10px; border-radius: 14px; display: grid; place-items: center; background: var(--ok-bg); color: var(--neon); }
+  .drop .ic svg { width: 26px; height: 26px; }
+  .drop strong { display: block; font-size: 16px; }
+  .drop span { color: var(--muted); font-size: 13px; }
+
+  .files { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 8px; }
+  .file { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; background: var(--bg2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  .file .ficon { width: 36px; height: 36px; border-radius: 10px; background: var(--card2); display: grid; place-items: center; color: var(--muted); }
+  .file .name { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file .meta { font-size: 12.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .tag { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line2); color: var(--muted); }
+  .tag.ok { color: var(--neon); border-color: var(--neon); background: var(--ok-bg); }
+  .tag.warn { color: var(--warn); border-color: var(--warn); background: var(--warn-bg); }
+  .tag.err { color: var(--err); border-color: var(--err); background: var(--err-bg); }
+  .x { border: 0; background: transparent; color: var(--faint); width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; }
+  .x:hover { color: var(--err); background: var(--err-bg); }
+  .spin { width: 14px; height: 14px; border: 2px solid var(--line2); border-top-color: var(--neon); border-radius: 50%; animation: sp .7s linear infinite; display: inline-block; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  .suggest { margin-top: 12px; padding: 10px 14px; border-radius: 12px; background: var(--warn-bg); border: 1px solid var(--warn); color: var(--text); font-size: 13.5px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .tile { background: var(--bg2); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+  .tile b { display: block; font-size: 24px; line-height: 1.2; color: var(--neon); font-variant-numeric: tabular-nums; }
+  .tile span { font-size: 12.5px; color: var(--muted); }
+  .tile.warn b { color: var(--warn); }
+  .tile.warn { border-color: var(--warn); }
+
+  .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
+  .search { position: relative; flex: 1 1 220px; }
+  .search svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); }
+  .search .in { padding-left: 38px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--bg2); }
+  .seg button { border: 0; background: transparent; padding: 8px 12px; font-size: 13px; color: var(--muted); }
+  .seg button[aria-pressed="true"] { background: var(--neon); color: var(--neon-ink); font-weight: 650; }
+
+  .table-wrap { overflow: auto; max-height: 56vh; border: 1px solid var(--line); border-radius: 14px; background: var(--bg2); }
+  table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 13px; }
+  th { position: sticky; top: 0; z-index: 2; background: var(--panel); text-align: left; padding: 0; border-bottom: 1px solid var(--line2); white-space: nowrap; }
+  th button { width: 100%; text-align: left; border: 0; background: transparent; padding: 10px 10px; color: var(--muted); font-weight: 650; font-size: 12.5px; display: flex; gap: 6px; align-items: center; }
+  th button:hover, th button[data-dir] { color: var(--neon); }
+  td { padding: 0; border-bottom: 1px solid var(--line); }
+  tr:hover td { background: var(--card2); }
+  tr.flag td { background: var(--warn-bg); }
+  td input { width: 100%; min-width: 96px; background: transparent; border: 0; padding: 8px 10px; color: var(--text); font-variant-numeric: tabular-nums; }
+  td:nth-child(4) input { min-width: 210px; }
+  td:nth-child(5) input { min-width: 150px; }
+  td:nth-child(9) input { min-width: 180px; }
+  td input:focus { outline: 2px solid var(--neon); outline-offset: -2px; background: var(--card); border-radius: 6px; }
+  td.st { width: 46px; text-align: center; color: var(--faint); }
+  td.st .tag { padding: 0 6px; }
+  td.rub input { color: var(--neon); font-weight: 600; }
+  td.del { width: 44px; text-align: center; }
+  .empty { text-align: center; padding: 28px; color: var(--muted); }
+
+  .dl { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
+  pre.mono { margin: 12px 0 0; padding: 12px 14px; border-radius: 12px; background: var(--bg2); border: 1px solid var(--line); overflow: auto; font: 12.5px/1.6 ui-monospace, "Cascadia Code", Consolas, monospace; color: var(--text); max-height: 220px; }
+  .ruler { color: var(--faint); }
+
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px); background: var(--panel); color: var(--text); border: 1px solid var(--neon); padding: 10px 16px; border-radius: 12px; box-shadow: var(--glow); display: flex; gap: 14px; align-items: center; z-index: 50; transition: transform .2s; pointer-events: none; opacity: 0; }
+  .toast.show { transform: translateX(-50%); pointer-events: auto; opacity: 1; }
+  .toast button { background: transparent; border: 0; color: var(--neon); font-weight: 700; }
+
+  .help { margin-top: 20px; font-size: 13px; color: var(--muted); }
+  .help ul { margin: 6px 0 0; padding-left: 18px; }
+  kbd { font: 12px ui-monospace, Consolas, monospace; background: var(--card2); border: 1px solid var(--line2); border-bottom-width: 2px; border-radius: 6px; padding: 0 6px; }
+
+  @media (max-width: 1000px) {
+    .wrap { grid-template-columns: minmax(0, 1fr); }
+    .side { position: static; max-height: none; }
+    .steps { margin-left: 0; width: 100%; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 </style>
 </head>
 <body>
-<div class="layout">
-  <aside>
-    <h2>Painel de controle</h2>
-    <div class="field">
-      <label for="sistema">Sistema / leiaute</label>
-      <select id="sistema">
-        <option>Questor</option>
-        <option>Domínio (Thomson Reuters)</option>
-        <option>Contmatic Phoenix</option>
-        <option>Alterdata</option>
-        <option>SCI Contábil</option>
-        <option>Prosol</option>
-        <option>Cuca Fresca</option>
-        <option>Exactus</option>
-        <option>IOB</option>
-      </select>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V7z"/><path d="M14 3v4h4"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.2-4.2"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 3 20h18z"/><path d="M12 10v4m0 3v.01"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v12m0 0-4-4m4 4 4-4M4 20h16"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2m4 0h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
+    <symbol id="i-table" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-flask" viewBox="0 0 24 24"><path d="M9 3h6M10 3v6L4.5 19a1 1 0 0 0 .9 1.5h13.2a1 1 0 0 0 .9-1.5L14 9V3"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 5v5h5"/><path d="M5.5 15a7 7 0 1 0 1.2-7.2L4 10"/></symbol>
+  </defs>
+</svg>
+
+<header class="top">
+  <div class="top-in">
+    <div class="brand">
+      <div class="logo"><svg class="i"><use href="#i-bolt"/></svg></div>
+      <div><h1>Extrator de Base IRRF</h1><p>PDF da folha para TXT posicional e conferência</p></div>
     </div>
-    <hr>
-    <div class="field"><label for="empresa">Código da empresa</label><input type="text" id="empresa" value="1" inputmode="numeric"></div>
-    <div class="field"><label for="rubrica">Código da rubrica (Base IRRF)</label><input type="text" id="rubrica" value="2000" inputmode="numeric"></div>
-    <hr>
-    <h2>Parâmetros adicionais</h2>
-    <div class="field"><label for="rubAdt">Rubrica IRRF adiantamento</label><input type="text" id="rubAdt" value="855" inputmode="numeric"></div>
-    <div class="field"><label for="rubCalc">Rubrica IRRF calculado</label><input type="text" id="rubCalc" value="2002" inputmode="numeric"></div>
-    <div class="field"><label for="rubInss">Rubrica INSS mês anterior</label><input type="text" id="rubInss" value="2001" inputmode="numeric"></div>
-    <div class="field"><label for="rubIrrf">Rubrica IRRF mês anterior</label><input type="text" id="rubIrrf" value="2003" inputmode="numeric"></div>
-    <div class="field"><label for="competencia">Competência (MM/AAAA)</label><input type="text" id="competencia" value="05/2026"></div>
+    <ol class="steps" id="steps" style="list-style:none;padding:0;margin-bottom:0" aria-label="Etapas">
+      <li class="step done" data-s="1"><b>1</b>Configurar</li>
+      <li class="step on" data-s="2"><b>2</b>Enviar PDFs</li>
+      <li class="step" data-s="3"><b>3</b>Revisar</li>
+      <li class="step" data-s="4"><b>4</b>Baixar</li>
+    </ol>
+    <div class="tools">
+      <button class="icon-btn" id="tema" type="button" aria-label="Alternar tema claro e escuro" title="Alternar tema"><svg class="i"><use href="#i-moon"/></svg></button>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+  <aside class="side">
+    <section class="card" aria-labelledby="h-conf">
+      <h2 id="h-conf"><svg class="i"><use href="#i-sliders"/></svg>Configuração</h2>
+      <div class="field">
+        <label for="sistema">Sistema / leiaute</label>
+        <select id="sistema" class="in">
+          <option>Questor</option>
+          <option>Domínio (Thomson Reuters)</option>
+          <option>Contmatic Phoenix</option>
+          <option>Alterdata</option>
+          <option>SCI Contábil</option>
+          <option>Prosol</option>
+          <option>Cuca Fresca</option>
+          <option>Exactus</option>
+          <option>IOB</option>
+        </select>
+        <p class="hint">É o sistema que gerou o PDF. A página sugere o leiaute ao ler o arquivo.</p>
+      </div>
+      <div class="grid2">
+        <div class="field"><label for="empresa">Empresa</label><input class="in" type="text" id="empresa" value="1" inputmode="numeric" autocomplete="off"></div>
+        <div class="field"><label for="rubrica">Rubrica base</label><input class="in" type="text" id="rubrica" value="2000" inputmode="numeric" autocomplete="off"></div>
+      </div>
+      <div class="field">
+        <label for="competencia">Competência</label>
+        <input class="in" type="text" id="competencia" value="" placeholder="MM/AAAA" inputmode="numeric" maxlength="7" autocomplete="off">
+        <p class="hint" id="compHint">Formato MM/AAAA.</p>
+      </div>
+      <hr class="sep">
+      <details class="more">
+        <summary><svg class="i"><use href="#i-chev"/></svg>Rubricas adicionais</summary>
+        <div class="grid2">
+          <div class="field"><label for="rubAdt">IRRF adiant.</label><input class="in" type="text" id="rubAdt" value="855" inputmode="numeric"></div>
+          <div class="field"><label for="rubCalc">IRRF calculado</label><input class="in" type="text" id="rubCalc" value="2002" inputmode="numeric"></div>
+          <div class="field"><label for="rubInss">INSS mês ant.</label><input class="in" type="text" id="rubInss" value="2001" inputmode="numeric"></div>
+          <div class="field"><label for="rubIrrf">IRRF mês ant.</label><input class="in" type="text" id="rubIrrf" value="2003" inputmode="numeric"></div>
+        </div>
+      </details>
+      <div class="row" style="margin-top:6px">
+        <button class="btn quiet sm" id="restaurar" type="button"><svg class="i"><use href="#i-reset"/></svg>Restaurar padrão</button>
+      </div>
+      <p class="hint" style="margin-top:10px">Suas configurações ficam salvas neste navegador.</p>
+    </section>
+
+    <section class="help card" aria-labelledby="h-help">
+      <h2 id="h-help" style="font-size:14px">Atalhos</h2>
+      <ul>
+        <li><kbd>Ctrl</kbd> + <kbd>Enter</kbd> processa os PDFs</li>
+        <li><kbd>/</kbd> busca na tabela</li>
+        <li>Clique no título de uma coluna para ordenar</li>
+      </ul>
+    </section>
   </aside>
 
   <main>
-    <h1>Extrator inteligente de Base IRRF</h1>
-    <p class="lead">Transforme extratos de folha de pagamento em TXT posicional e planilha de conferência. Os PDFs são lidos no seu navegador e não saem do seu computador.</p>
-
-    <section class="card" aria-labelledby="t-upload">
-      <h2 id="t-upload" style="font-size:18px;margin-bottom:12px">Upload de extratos (PDF)</h2>
+    <section class="card" aria-labelledby="h-up">
+      <h2 id="h-up"><svg class="i"><use href="#i-upload"/></svg>Extratos em PDF</h2>
       <div class="drop" id="drop" tabindex="0" role="button" aria-label="Selecionar arquivos PDF">
-        <strong>Arraste os PDFs aqui</strong> ou selecione os arquivos
-        <small>Só PDFs com texto selecionável. Documentos escaneados como imagem não são lidos.</small>
+        <div class="ic"><svg class="i"><use href="#i-upload"/></svg></div>
+        <strong>Arraste os PDFs aqui ou selecione os arquivos</strong>
+        <span>Só PDFs com texto selecionável. Nada sai do seu computador.</span>
         <input type="file" id="arquivos" accept="application/pdf,.pdf" multiple hidden>
       </div>
       <ul class="files" id="lista"></ul>
-      <div class="row-actions">
-        <button class="btn" id="processar" disabled>Processar extratos e gerar arquivos</button>
-        <button class="btn ghost small" id="limpar" hidden>Limpar tudo</button>
+      <div id="sugestao" class="suggest" hidden></div>
+      <div class="row" style="margin-top:16px">
+        <button class="btn" id="processar" type="button" disabled><svg class="i"><use href="#i-bolt"/></svg>Processar extratos</button>
+        <button class="btn quiet" id="exemplo" type="button" title="Gera dados fictícios do leiaute escolhido"><svg class="i"><use href="#i-flask"/></svg>Testar com exemplo</button>
+        <button class="btn quiet sm" id="limpar" type="button" hidden><svg class="i"><use href="#i-x"/></svg>Limpar tudo</button>
       </div>
-      <progress id="progresso" max="1" value="0" hidden></progress>
+      <div id="aviso" role="status" aria-live="polite" style="margin-top:14px"></div>
     </section>
 
-    <div id="aviso" role="status" aria-live="polite"></div>
-
-    <section class="card" id="resultado" hidden aria-labelledby="t-res">
-      <h2 id="t-res" style="font-size:18px;margin-bottom:4px">Prévia dos dados extraídos</h2>
-      <div class="stats">
-        <div class="stat"><b id="sRegistros">0</b><span>registros</span></div>
-        <div class="stat"><b id="sFunc">0</b><span>empregados</span></div>
-        <div class="stat"><b id="sArq">0</b><span>arquivos</span></div>
+    <section class="card" id="resultado" hidden aria-labelledby="h-res">
+      <h2 id="h-res"><svg class="i"><use href="#i-table"/></svg>Revisão dos dados</h2>
+      <div class="tiles">
+        <div class="tile"><b id="tReg">0</b><span>registros</span></div>
+        <div class="tile"><b id="tEmp">0</b><span>empregados</span></div>
+        <div class="tile"><b id="tSoma">0,00</b><span>soma da base IRRF (rubrica base)</span></div>
+        <div class="tile warn" id="tileAl"><b id="tAl">0</b><span>linhas com alerta</span></div>
       </div>
-      <p class="tip">Você pode alterar o código do empregado ou qualquer outra célula antes de baixar os arquivos. Use o botão x para remover uma linha.</p>
+
+      <div class="bar">
+        <label class="search"><svg class="i"><use href="#i-search"/></svg><input class="in" id="busca" type="text" placeholder="Buscar por nome, código, CPF ou valor" aria-label="Buscar na tabela" autocomplete="off"></label>
+        <div class="seg" role="group" aria-label="Filtro de linhas">
+          <button type="button" data-f="todas" aria-pressed="true">Todas</button>
+          <button type="button" data-f="base" aria-pressed="false">Só base IRRF</button>
+          <button type="button" data-f="alerta" aria-pressed="false">Com alerta</button>
+        </div>
+        <button class="btn quiet sm" id="addLinha" type="button"><svg class="i"><use href="#i-plus"/></svg>Linha</button>
+      </div>
+
       <div class="table-wrap"><table id="tabela"><thead></thead><tbody></tbody></table></div>
-      <div class="row-actions">
-        <button class="btn ghost small" id="addLinha">Adicionar linha</button>
-      </div>
-      <h2 style="font-size:18px;margin:24px 0 8px">Central de downloads</h2>
-      <div class="row-actions" style="margin-top:0">
-        <button class="btn" id="baixarCsv">Baixar planilha de conferência (CSV)</button>
-        <button class="btn" id="baixarTxt">Baixar TXT posicional (leiaute)</button>
-      </div>
-    </section>
+      <p class="hint" id="rodape" style="margin-top:8px"></p>
 
-    <p class="notes">A extração depende do leiaute de cada relatório. Confira os valores na prévia antes de importar o TXT.</p>
+      <hr class="sep">
+      <h2 id="h-dl"><svg class="i"><use href="#i-down"/></svg>Downloads</h2>
+      <div class="dl">
+        <button class="btn big" id="baixarTxt" type="button"><svg class="i"><use href="#i-down"/></svg>Baixar TXT posicional</button>
+        <button class="btn big line" id="baixarCsv" type="button"><svg class="i"><use href="#i-table"/></svg>Baixar planilha de conferência (CSV)</button>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button class="btn quiet sm" id="copiarTxt" type="button"><svg class="i"><use href="#i-copy"/></svg>Copiar TXT</button>
+      </div>
+      <details class="more" style="margin-top:14px" id="prevTxt">
+        <summary><svg class="i"><use href="#i-chev"/></svg>Ver as primeiras linhas do TXT</summary>
+        <pre class="mono" id="txtPrev"></pre>
+        <p class="hint">Cada linha: tipo (2), empregado (10), competência AAAAMM (6), rubrica (9), processo 41 (2), valor sem vírgula (9), empresa (10).</p>
+      </details>
+    </section>
   </main>
 </div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"><span id="toastTxt"></span><button type="button" id="toastBtn" hidden>Desfazer</button></div>
 
 <script>/**
  * @licstart The following is the entire license notice for the
@@ -709,9 +886,73 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   var COLUNAS = ['Empresa', 'Código Empregado', 'Funcionário', 'CPF', 'Competência', 'Base IRRF', 'Código Rubrica', 'Arquivo Origem'];
-  var arquivos = [];
+  var CHAVE = 'extrator-irrf:v1';
+  var arquivos = [];      // {file, status, texto, detectado, qtd, msg}
   var linhas = [];
+  var filtro = 'todas';
+  var ordem = { col: null, dir: 1 };
+  var desfazer = null;
 
+  var AMOSTRAS = {"Exactus":"EMPRESA TESTE LTDA\n00123.001 - JOAO DA SILVA\nCPF 123.456.789-09\nI.R.R.F. R.M. 3.456,78\nI.N.S.S. 1.234,56\nI.R.R.F. SAL. 210,00\n00124.001 - MARIA SOUZA\nCPF 987.654.321-00\nIRRF R.M.\n2.000,00\nPROV 10,00\nI.N.S.S. 100,00 800,00\nIRRF S/ SALÁRIO 45,00 77,00\n01125.002 - PEDRO ALVES DE OLIVEIRA NETO COM NOME MUITO LONGO DEMAIS\nCPF 111.222.333-44\nIRRF R.M. 500,00\nTotal Geral 99,99\n01126.002 - NAO DEVE ENTRAR\nIRRF R.M. 1,00","IOB":"Funcionário: 15 - ANA PAULA LIMA Adm: 01/01/2020 Função: Analista\nBase Bruta de IRRF: 4.321,00\nFuncionário: 16 - CARLOS ALBERTO Função: Aux\nBASE BRUTA DE IRRF\n 5.000,10\nFuncionário: 15 - ANA PAULA LIMA Adm: 01/01/2020\nBase Bruta de IRRF: 4.321,00","Domínio (Thomson Reuters)":"Empr.: 5 JOSE DA COSTA\nCPF 123.456.789-09\nBase de Cálculo IRRF 3.000,00\nEmpr.: 6 MARIA OLIVEIRA\n987.654.321-00\nBase IRRF:\n2.100,45\nEmpr.: 7 SEM CPF\nBase IRRF 1,00\nEmpr.: 5 JOSE DA COSTA\n123.456.789-09 Base Calc. IRRF 3.000,00","Contmatic Phoenix":"Cód: 10\nNome: FULANO DE TAL\nINSS SOBRE SALÁRIO 100,00 200,00\nIRRF SOBRE SALARIO 50,00 60,00\nBase I.R.R.F.: 3.200,00\nCód: 11\nSICRANO DA SILVA\nFunção: Aux\nBase I.R.R.F. 1.000,00\nCód: 11\nSICRANO DA SILVA\nBase I.R.R.F. 1.000,00","Alterdata":"001.002.003 12 123.456.789-09 JOAO TESTE 123456 Analista\nBase IRRF: 3.100,50\n101 I.N.S.S. (350,00)\n190 I.R.R.F. (120,45)\n001.002.003 13 987.654.321-00 MARIA TESTE - Aux\nBase IRRF 900,00\n101 I.N.S.S. 90,00\n190 I.R.R.F. 0,00\n001.002.003 14 111.111.111-11 12 CARLOS SEM CBO\nBase IRRF 100,00\n101 I.N.S.S. S/FERIAS (5,00)\n101 I.N.S.S. (7,00)\nResumo geral\n101 I.N.S.S. (999,00)\n001.002.003 12 123.456.789-09 JOAO TESTE 123456 Analista\nBase IRRF 1,00","SCI Contábil":"10 JOSE ALMEIDA 25 Admitido em 01/02/2020\n9.101 I.N.S.S. 321,00\n9.151 I.R. 45,67\nIR -\u003e 2.000,00 3.000,00\n11 ANA CLARA Admitido em 03/04/2021\n9.101 I.N.S.S. 100,00\nIR -\u003e 1.500,00\n10 JOSE ALMEIDA 25 Admitido em 01/02/2020\nIR -\u003e 2.000,00\nRESUMO GERAL\n9.101 I.N.S.S. 999,00","Prosol":"33-PEDRO ALVES\n0105 BASE DE CALCULO I.R.R.F. 100,00 2.222,22\n34-LUCIA FERREIRA\n0105 BASE DE CALCULO I.R.R.F.\n1.500,00\n35-SEM BASE\n0105 BASE DE CALCULO I.R.R.F. 777,00","Questor":"Func:\n10 CARLOS NETO\nBase Impostos INSS 1.000,00 IRRF 900,00\nFunc: 11 ROSA MENDES\nBase Impostos Totais\n IRRF 450,00\nFunc: 10 CARLOS NETO\nBase Impostos IRRF 1,00","Cuca Fresca":"7 JOAO PEREIRA 2026-05\nCPF: 111.222.333-44\nSalário Base 1.000,00 2.000,00 3.000,00 4.000,00 5.000,00\n8 MARIA SANTOS 2026-05\nBase IRRF 800,00 900,00\n9 JOSE LIMA 2026-05\nCPF: 555.666.777-88\nBase FGTS 1.000,00 2.000,00\n3.000,00 4.000,00\n5.500,00"};
+
+  function icone(id) {
+    var s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    s.setAttribute('class', 'i');
+    var u = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    u.setAttribute('href', '#' + id);
+    s.appendChild(u);
+    return s;
+  }
+
+  /* ---------- configuração salva ---------- */
+  var IDS = ['sistema', 'empresa', 'rubrica', 'competencia', 'rubAdt', 'rubCalc', 'rubInss', 'rubIrrf'];
+  function competenciaPadrao() {
+    var d = new Date();
+    d.setMonth(d.getMonth() - 1);
+    return ('0' + (d.getMonth() + 1)).slice(-2) + '/' + d.getFullYear();
+  }
+  var PADRAO = { sistema: 'Questor', empresa: '1', rubrica: '2000', competencia: competenciaPadrao(), rubAdt: '855', rubCalc: '2002', rubInss: '2001', rubIrrf: '2003' };
+  function carregarConfig() {
+    var salvo = {};
+    try { salvo = JSON.parse(localStorage.getItem(CHAVE) || '{}'); } catch (e) {}
+    IDS.forEach(function (id) { $(id).value = salvo[id] !== undefined ? salvo[id] : PADRAO[id]; });
+    try { if (localStorage.getItem(CHAVE + ':tema')) document.documentElement.setAttribute('data-theme', localStorage.getItem(CHAVE + ':tema')); } catch (e) {}
+  }
+  function salvarConfig() {
+    var o = {};
+    IDS.forEach(function (id) { o[id] = $(id).value; });
+    try { localStorage.setItem(CHAVE, JSON.stringify(o)); } catch (e) {}
+  }
+  function validarCompetencia() {
+    var v = $('competencia').value.trim();
+    var ok = /^(0[1-9]|1[0-2])\/\d{4}$/.test(v);
+    $('competencia').classList.toggle('bad', !ok && v !== '');
+    $('compHint').textContent = ok || v === '' ? 'Formato MM/AAAA.' : 'Use o formato MM/AAAA, por exemplo 05/2026.';
+    $('compHint').classList.toggle('bad', !ok && v !== '');
+    return ok;
+  }
+  IDS.forEach(function (id) {
+    $(id).addEventListener('input', function () {
+      if (id === 'competencia') {
+        var d = $(id).value.replace(/[^\d]/g, '').slice(0, 6);
+        if (d.length > 2) d = d.slice(0, 2) + '/' + d.slice(2);
+        $(id).value = d;
+        validarCompetencia();
+      }
+      salvarConfig();
+    });
+  });
+  $('restaurar').addEventListener('click', function () {
+    IDS.forEach(function (id) { $(id).value = PADRAO[id]; });
+    validarCompetencia(); salvarConfig(); aviso('ok', 'Configuração restaurada.');
+  });
+  $('tema').addEventListener('click', function () {
+    var t = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', t);
+    try { localStorage.setItem(CHAVE + ':tema', t); } catch (e) {}
+  });
+
+  /* ---------- leitura de PDF ---------- */
   function b64ToBlobUrl(b64) {
     var bin = atob(b64.trim());
     var bytes = new Uint8Array(bin.length);
@@ -732,8 +973,7 @@
     });
     return grupos.map(function (g) {
       g.itens.sort(function (a, b) { return a.x - b.x; });
-      var s = '';
-      var fim = null;
+      var s = '', fim = null;
       g.itens.forEach(function (i) {
         if (fim !== null && i.x - fim > Math.max(1, 0.15 * i.h) && !/\s$/.test(s) && !/^\s/.test(i.s)) s += ' ';
         s += i.s;
@@ -742,7 +982,6 @@
       return s.replace(/\s+/g, ' ').trim();
     }).filter(Boolean).join('\n');
   }
-
   async function pdfParaTexto(buffer) {
     var pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buffer) }).promise;
     var total = '';
@@ -756,36 +995,133 @@
   }
   window.__pdfParaTexto = pdfParaTexto;
 
-  function mostrarAviso(tipo, texto) {
-    $('aviso').innerHTML = '';
+  var DETECTORES = [
+    ['IOB', [/Funcionário:\s*\d+\s*-\s*/i, /Base\s+Bruta\s+de\s+IRRF/i]],
+    ['SCI Contábil', [/Admitido em/i, /\b9\.(101|151)\b/]],
+    ['Prosol', [/0105\s+BASE\s+DE\s+CALCULO\s+I\.R\.R\.F/i]],
+    ['Contmatic Phoenix', [/Cód:\s*\d+/i, /Base\s*I\.R\.R\.F/i]],
+    ['Questor', [/Func:\s*\n?\d+/i, /Base\s+Impostos/i]],
+    ['Alterdata', [/^[ \t]*\d{3}\.\d{3}\.\d{3}\s+\d{1,5}\s+\d{3}\.\d{3}\.\d{3}-\d{2}/m]],
+    ['Exactus', [/^\d{4,5}\.\d{3}\s*-\s*/m]],
+    ['Cuca Fresca', [/\b\d+\s+[A-ZÀ-Ú\s]+\s+\d{4}-\d{2}/i, /CPF:/i]],
+    ['Domínio (Thomson Reuters)', [/Empr\.?:?\s*\d+/i, /\d{3}\.\d{3}\.\d{3}-\d{2}/]]
+  ];
+  function detectar(texto) {
+    for (var i = 0; i < DETECTORES.length; i++) {
+      if (DETECTORES[i][1].every(function (r) { return r.test(texto); })) return DETECTORES[i][0];
+    }
+    return null;
+  }
+  window.__detectar = detectar;
+
+  /* ---------- avisos e etapas ---------- */
+  function aviso(tipo, texto) {
+    var el = $('aviso');
+    el.innerHTML = '';
     if (!texto) return;
     var d = document.createElement('div');
-    d.className = 'msg ' + tipo;
+    d.className = 'suggest';
+    d.style.background = tipo === 'err' ? 'var(--err-bg)' : tipo === 'warn' ? 'var(--warn-bg)' : 'var(--ok-bg)';
+    d.style.borderColor = tipo === 'err' ? 'var(--err)' : tipo === 'warn' ? 'var(--warn)' : 'var(--neon)';
     d.textContent = texto;
-    $('aviso').appendChild(d);
+    el.appendChild(d);
+  }
+  function etapa() {
+    var passo = linhas.length ? 3 : (arquivos.length ? 2 : 2);
+    document.querySelectorAll('#steps .step').forEach(function (li) {
+      var n = +li.getAttribute('data-s');
+      li.classList.toggle('done', n < passo || (n === 3 && linhas.length > 0 && false));
+      li.classList.toggle('on', n === passo || (linhas.length > 0 && n === 4));
+    });
+    if (linhas.length) {
+      document.querySelector('#steps [data-s="2"]').classList.add('done');
+      document.querySelector('#steps [data-s="2"]').classList.remove('on');
+    }
+  }
+  var toastT = null;
+  function toast(msg, acao) {
+    $('toastTxt').textContent = msg;
+    var b = $('toastBtn');
+    b.hidden = !acao;
+    b.onclick = function () { if (acao) acao(); $('toast').classList.remove('show'); };
+    $('toast').classList.add('show');
+    clearTimeout(toastT);
+    toastT = setTimeout(function () { $('toast').classList.remove('show'); }, acao ? 7000 : 2600);
   }
 
+  /* ---------- lista de arquivos ---------- */
   function desenharLista() {
     var ul = $('lista');
     ul.innerHTML = '';
-    arquivos.forEach(function (f, idx) {
+    arquivos.forEach(function (a, idx) {
       var li = document.createElement('li');
-      var sp = document.createElement('span');
-      sp.textContent = f.name + ' (' + Math.max(1, Math.round(f.size / 1024)) + ' KB)';
-      var b = document.createElement('button');
-      b.className = 'x'; b.type = 'button'; b.textContent = '\u00d7'; b.setAttribute('aria-label', 'Remover ' + f.name);
-      b.addEventListener('click', function () { arquivos.splice(idx, 1); desenharLista(); });
-      li.appendChild(sp); li.appendChild(b); ul.appendChild(li);
+      li.className = 'file';
+      var ic = document.createElement('div'); ic.className = 'ficon'; ic.appendChild(icone('i-file'));
+      var mid = document.createElement('div');
+      var nm = document.createElement('div'); nm.className = 'name'; nm.textContent = a.nome; nm.title = a.nome;
+      var meta = document.createElement('div'); meta.className = 'meta';
+      var sz = document.createElement('span'); sz.textContent = Math.max(1, Math.round(a.tamanho / 1024)) + ' KB';
+      meta.appendChild(sz);
+      var tag = document.createElement('span');
+      if (a.status === 'lendo') { tag.className = 'tag'; var sp = document.createElement('i'); sp.className = 'spin'; tag.appendChild(sp); tag.appendChild(document.createTextNode(' lendo')); }
+      else if (a.status === 'ok') { tag.className = 'tag ok'; tag.textContent = a.qtd + (a.qtd === 1 ? ' empregado' : ' empregados'); }
+      else if (a.status === 'vazio') { tag.className = 'tag warn'; tag.textContent = 'nada encontrado'; }
+      else if (a.status === 'erro') { tag.className = 'tag err'; tag.textContent = 'não foi possível ler'; }
+      else { tag.className = 'tag'; tag.textContent = 'aguardando'; }
+      meta.appendChild(tag);
+      if (a.detectado) {
+        var det = document.createElement('span');
+        det.className = 'tag' + (a.detectado === $('sistema').value ? ' ok' : ' warn');
+        det.textContent = 'leiaute: ' + a.detectado;
+        meta.appendChild(det);
+      }
+      mid.appendChild(nm); mid.appendChild(meta);
+      var x = document.createElement('button'); x.className = 'x'; x.type = 'button'; x.setAttribute('aria-label', 'Remover ' + a.nome); x.appendChild(icone('i-x'));
+      x.addEventListener('click', function () { arquivos.splice(idx, 1); desenharLista(); mostrarSugestao(); });
+      li.appendChild(ic); li.appendChild(mid); li.appendChild(x);
+      ul.appendChild(li);
     });
     $('processar').disabled = arquivos.length === 0;
     $('limpar').hidden = arquivos.length === 0 && linhas.length === 0;
+    etapa();
   }
 
-  function adicionarArquivos(fl) {
+  function mostrarSugestao() {
+    var box = $('sugestao');
+    var sistema = $('sistema').value;
+    var outros = arquivos.filter(function (a) { return a.detectado && a.detectado !== sistema; });
+    if (!outros.length) { box.hidden = true; box.innerHTML = ''; return; }
+    var sug = outros[0].detectado;
+    box.innerHTML = '';
+    var t = document.createElement('span');
+    t.textContent = 'Os arquivos parecem ser do leiaute ' + sug + ', mas o painel está em ' + sistema + '.';
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'btn sm'; b.textContent = 'Usar ' + sug;
+    b.addEventListener('click', function () { $('sistema').value = sug; salvarConfig(); desenharLista(); mostrarSugestao(); });
+    box.appendChild(t); box.appendChild(b);
+    box.hidden = false;
+  }
+  $('sistema').addEventListener('change', function () { desenharLista(); mostrarSugestao(); });
+
+  async function adicionarArquivos(fl) {
+    var novos = [];
     Array.prototype.forEach.call(fl, function (f) {
-      if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') arquivos.push(f);
+      if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') {
+        var a = { file: f, nome: f.name, tamanho: f.size, status: 'lendo', texto: '', detectado: null, qtd: 0 };
+        arquivos.push(a); novos.push(a);
+      }
     });
+    if (!novos.length && fl.length) aviso('warn', 'Só arquivos PDF são aceitos.');
     desenharLista();
+    for (var i = 0; i < novos.length; i++) {
+      var a = novos[i];
+      try {
+        a.texto = await pdfParaTexto(await a.file.arrayBuffer());
+        a.detectado = a.texto.trim() ? detectar(a.texto) : null;
+        a.status = a.texto.trim() ? 'pronto' : 'vazio';
+      } catch (e) { a.status = 'erro'; }
+      desenharLista(); mostrarSugestao();
+    }
   }
 
   var drop = $('drop');
@@ -795,125 +1131,253 @@
   ['dragenter', 'dragover'].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add('over'); }); });
   ['dragleave', 'drop'].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove('over'); }); });
   drop.addEventListener('drop', function (e) { adicionarArquivos(e.dataTransfer.files); });
+  document.addEventListener('dragover', function (e) { e.preventDefault(); });
+  document.addEventListener('drop', function (e) { if (!drop.contains(e.target)) { e.preventDefault(); } });
 
-  function desenharTabela() {
-    var thead = $('tabela').tHead;
-    var tbody = $('tabela').tBodies[0];
-    thead.innerHTML = '';
-    tbody.innerHTML = '';
-    var trh = document.createElement('tr');
-    COLUNAS.concat(['']).forEach(function (c) { var th = document.createElement('th'); th.textContent = c; trh.appendChild(th); });
-    thead.appendChild(trh);
-    var frag = document.createDocumentFragment();
-    linhas.forEach(function (row, idx) {
-      var tr = document.createElement('tr');
-      COLUNAS.forEach(function (c) {
-        var td = document.createElement('td');
-        var inp = document.createElement('input');
-        inp.type = 'text';
-        inp.value = row[c] === undefined ? '' : row[c];
-        inp.setAttribute('aria-label', c + ', linha ' + (idx + 1));
-        inp.addEventListener('input', function () { row[c] = inp.value; });
-        td.appendChild(inp); tr.appendChild(td);
-      });
-      var td = document.createElement('td');
-      td.className = 'del';
-      var b = document.createElement('button');
-      b.className = 'x'; b.type = 'button'; b.textContent = '\u00d7'; b.setAttribute('aria-label', 'Remover linha ' + (idx + 1));
-      b.addEventListener('click', function () { linhas.splice(idx, 1); desenharTabela(); atualizarResumo(); });
-      td.appendChild(b); tr.appendChild(td);
-      frag.appendChild(tr);
-    });
-    tbody.appendChild(frag);
+  /* ---------- processamento ---------- */
+  function contexto() { return { codigoEmpresa: $('empresa').value, codigoRubrica: $('rubrica').value, competencia: $('competencia').value }; }
+  function rubricasExtra() { return { adt: $('rubAdt').value, calc: $('rubCalc').value, inssAnt: $('rubInss').value, irrfAnt: $('rubIrrf').value }; }
+
+  function consolidar(brutos) {
+    linhas = IRRF.expandirRubricas(brutos, rubricasExtra());
+    ordem = { col: null, dir: 1 };
+    filtro = 'todas';
+    document.querySelectorAll('.seg button').forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-f') === 'todas' ? 'true' : 'false'); });
+    $('busca').value = '';
+    desenharTabela(); atualizarResumo();
   }
 
-  function atualizarResumo() {
-    $('resultado').hidden = linhas.length === 0;
-    $('sRegistros').textContent = linhas.length;
-    var emp = {};
-    var arq = {};
-    linhas.forEach(function (r) { emp[(r['Empresa'] || '') + '|' + (r['Código Empregado'] || '') + '|' + (r['CPF'] || '')] = 1; arq[r['Arquivo Origem'] || ''] = 1; });
-    $('sFunc').textContent = Object.keys(emp).length;
-    $('sArq').textContent = Object.keys(arq).length;
-    $('limpar').hidden = arquivos.length === 0 && linhas.length === 0;
-  }
-
-  $('processar').addEventListener('click', async function () {
-    var sistema = $('sistema').value;
-    var ctx = { codigoEmpresa: $('empresa').value, codigoRubrica: $('rubrica').value, competencia: $('competencia').value };
-    var extrator = IRRF.EXTRATORES[sistema];
-    var btn = $('processar');
-    var prog = $('progresso');
-    btn.disabled = true;
-    prog.hidden = false; prog.max = arquivos.length; prog.value = 0;
-    mostrarAviso('ok', 'Processando arquivos. Aguarde.');
+  async function processar() {
+    if (!arquivos.length) return;
+    if (!validarCompetencia()) { aviso('warn', 'Informe a competência no formato MM/AAAA antes de processar.'); $('competencia').focus(); return; }
+    var btn = $('processar'); btn.disabled = true;
+    var extrator = IRRF.EXTRATORES[$('sistema').value];
+    var ctx = contexto();
     var brutos = [];
-    var falhas = [];
     for (var i = 0; i < arquivos.length; i++) {
-      var f = arquivos[i];
+      var a = arquivos[i];
+      a.status = 'lendo'; desenharLista();
       try {
-        var texto = await pdfParaTexto(await f.arrayBuffer());
-        var rows = extrator(texto, ctx);
-        rows.forEach(function (r) { r['Arquivo Origem'] = f.name; });
+        if (!a.texto) a.texto = await pdfParaTexto(await a.file.arrayBuffer());
+        var rows = a.texto.trim() ? extrator(a.texto, ctx) : [];
+        rows.forEach(function (r) { r['Arquivo Origem'] = a.nome; });
+        a.qtd = rows.length; a.status = rows.length ? 'ok' : 'vazio';
         brutos = brutos.concat(rows);
-      } catch (e) {
-        falhas.push(f.name);
-      }
-      prog.value = i + 1;
+      } catch (e) { a.status = 'erro'; }
+      desenharLista();
     }
-    prog.hidden = true;
-    btn.disabled = arquivos.length === 0;
+    btn.disabled = false;
     if (!brutos.length) {
-      linhas = [];
-      desenharTabela(); atualizarResumo();
-      mostrarAviso('warn', 'Nenhum dado válido foi encontrado nos arquivos. Confira se o sistema escolhido é o do relatório e se os PDFs têm texto selecionável (não são imagens escaneadas).' + (falhas.length ? ' Não foi possível abrir: ' + falhas.join(', ') + '.' : ''));
+      linhas = []; desenharTabela(); atualizarResumo();
+      aviso('warn', 'Nenhum dado foi encontrado. Confira se o leiaute escolhido é o do relatório e se o PDF tem texto selecionável (não é imagem escaneada).');
       return;
     }
-    linhas = IRRF.expandirRubricas(brutos, { adt: $('rubAdt').value, calc: $('rubCalc').value, inssAnt: $('rubInss').value, irrfAnt: $('rubIrrf').value });
-    desenharTabela(); atualizarResumo();
-    mostrarAviso(falhas.length ? 'warn' : 'ok', 'Processamento concluído. ' + linhas.length + ' registros mapeados.' + (falhas.length ? ' Não foi possível abrir: ' + falhas.join(', ') + '.' : ''));
+    consolidar(brutos);
+    aviso('ok', 'Pronto: ' + linhas.length + ' registros mapeados. Revise os alertas antes de baixar.');
+    $('resultado').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  $('processar').addEventListener('click', processar);
+  document.addEventListener('keydown', function (e) {
+    if (e.ctrlKey && e.key === 'Enter') { e.preventDefault(); processar(); }
+    var t = e.target; var dig = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT');
+    if (e.key === '/' && !dig && !$('resultado').hidden) { e.preventDefault(); $('busca').focus(); }
+  });
+
+  $('exemplo').addEventListener('click', function () {
+    var sis = $('sistema').value;
+    var texto = AMOSTRAS[sis];
+    var ctx = contexto();
+    if (!ctx.competencia.trim()) { $('competencia').value = competenciaPadrao(); validarCompetencia(); ctx = contexto(); }
+    var rows = IRRF.EXTRATORES[sis](texto, ctx);
+    rows.forEach(function (r) { r['Arquivo Origem'] = 'exemplo-' + sis.split(' ')[0].toLowerCase() + '.pdf'; });
+    consolidar(rows);
+    aviso('warn', 'Estes são dados fictícios de exemplo do leiaute ' + sis + '. Eles não vêm de nenhum PDF seu.');
     $('resultado').scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
 
   $('limpar').addEventListener('click', function () {
     arquivos = []; linhas = [];
-    desenharLista(); desenharTabela(); atualizarResumo(); mostrarAviso('', '');
+    desenharLista(); desenharTabela(); atualizarResumo(); mostrarSugestao(); aviso('', '');
   });
 
+  /* ---------- tabela ---------- */
+  function numBR(v) {
+    var s = String(v === undefined || v === null ? '' : v).trim();
+    if (!/^\d{1,3}(\.\d{3})*,\d{2}$|^\d+,\d{2}$/.test(s)) return NaN;
+    return parseFloat(s.replace(/\./g, '').replace(',', '.'));
+  }
+  function fmtBR(n) { return n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function alertasDe(r) {
+    var al = [];
+    if (!String(r['Código Empregado'] || '').trim()) al.push('Sem código de empregado');
+    if (isNaN(numBR(r['Base IRRF']))) al.push('Valor fora do formato 0,00');
+    else if (String(r['Código Rubrica']).trim() === $('rubrica').value.trim() && numBR(r['Base IRRF']) === 0) al.push('Base IRRF zerada');
+    if (!/^(0[1-9]|1[0-2])\/\d{4}$/.test(String(r['Competência'] || '').trim())) al.push('Competência inválida');
+    return al;
+  }
+  function visiveis() {
+    var termo = $('busca').value.trim().toLowerCase();
+    var rub = $('rubrica').value.trim();
+    var v = linhas.filter(function (r) {
+      if (filtro === 'base' && String(r['Código Rubrica']).trim() !== rub) return false;
+      if (filtro === 'alerta' && !alertasDe(r).length) return false;
+      if (termo && !COLUNAS.some(function (c) { return String(r[c] === undefined ? '' : r[c]).toLowerCase().indexOf(termo) !== -1; })) return false;
+      return true;
+    });
+    if (ordem.col) {
+      v = v.slice().sort(function (a, b) {
+        var x = a[ordem.col], y = b[ordem.col];
+        var nx = numBR(x), ny = numBR(y);
+        if (!isNaN(nx) && !isNaN(ny)) return (nx - ny) * ordem.dir;
+        return String(x === undefined ? '' : x).localeCompare(String(y === undefined ? '' : y), 'pt-BR', { numeric: true }) * ordem.dir;
+      });
+    }
+    return v;
+  }
+
+  function desenharTabela() {
+    var thead = $('tabela').tHead, tbody = $('tabela').tBodies[0];
+    thead.innerHTML = ''; tbody.innerHTML = '';
+    var trh = document.createElement('tr');
+    var th0 = document.createElement('th'); th0.style.width = '46px'; th0.appendChild(document.createElement('span')); trh.appendChild(th0);
+    COLUNAS.forEach(function (c) {
+      var th = document.createElement('th');
+      var b = document.createElement('button'); b.type = 'button';
+      b.textContent = c;
+      if (ordem.col === c) { b.setAttribute('data-dir', ordem.dir); b.textContent = c + (ordem.dir === 1 ? ' \u2191' : ' \u2193'); }
+      b.addEventListener('click', function () {
+        if (ordem.col === c) ordem.dir = -ordem.dir; else ordem = { col: c, dir: 1 };
+        desenharTabela();
+      });
+      th.appendChild(b); trh.appendChild(th);
+    });
+    trh.appendChild(document.createElement('th'));
+    thead.appendChild(trh);
+
+    var vis = visiveis();
+    var rub = $('rubrica').value.trim();
+    var frag = document.createDocumentFragment();
+    var LIM = 600;
+    vis.slice(0, LIM).forEach(function (row) {
+      var tr = document.createElement('tr');
+      var al = alertasDe(row);
+      if (al.length) tr.className = 'flag';
+      var tds = document.createElement('td'); tds.className = 'st';
+      if (al.length) { var tg = document.createElement('span'); tg.className = 'tag warn'; tg.title = al.join('; '); tg.appendChild(icone('i-alert')); tds.appendChild(tg); }
+      else { tds.appendChild(icone('i-check')); tds.style.color = 'var(--neon)'; }
+      tr.appendChild(tds);
+      COLUNAS.forEach(function (c) {
+        var td = document.createElement('td');
+        if (c === 'Código Rubrica') td.className = 'rub';
+        var inp = document.createElement('input');
+        inp.type = 'text';
+        inp.value = row[c] === undefined ? '' : row[c];
+        inp.setAttribute('aria-label', c);
+        inp.addEventListener('input', function () { row[c] = inp.value; recalcular(); });
+        inp.addEventListener('change', function () { desenharTabela(); });
+        td.appendChild(inp); tr.appendChild(td);
+      });
+      var td = document.createElement('td'); td.className = 'del';
+      var b = document.createElement('button'); b.className = 'x'; b.type = 'button'; b.setAttribute('aria-label', 'Remover linha'); b.appendChild(icone('i-x'));
+      b.addEventListener('click', function () {
+        var pos = linhas.indexOf(row);
+        if (pos < 0) return;
+        linhas.splice(pos, 1);
+        desenharTabela(); atualizarResumo();
+        toast('Linha removida.', function () { linhas.splice(pos, 0, row); desenharTabela(); atualizarResumo(); });
+      });
+      td.appendChild(b); tr.appendChild(td);
+      frag.appendChild(tr);
+    });
+    tbody.appendChild(frag);
+    if (!vis.length) {
+      var tr = document.createElement('tr'); var td = document.createElement('td'); td.colSpan = COLUNAS.length + 2; td.className = 'empty';
+      td.textContent = linhas.length ? 'Nenhuma linha com esse filtro.' : 'Nenhum dado ainda.';
+      tr.appendChild(td); tbody.appendChild(tr);
+    }
+    $('rodape').textContent = vis.length > LIM
+      ? 'Mostrando as primeiras ' + LIM + ' de ' + vis.length + ' linhas. Use a busca ou os filtros para chegar às demais. O download inclui todas as linhas.'
+      : (vis.length ? vis.length + ' de ' + linhas.length + ' linhas exibidas.' : '');
+  }
+
+  function recalcular() {
+    var rub = $('rubrica').value.trim();
+    var soma = 0, emp = {}, al = 0;
+    linhas.forEach(function (r) {
+      if (String(r['Código Rubrica']).trim() === rub) { var n = numBR(r['Base IRRF']); if (!isNaN(n)) soma += n; }
+      emp[(r['Empresa'] || '') + '|' + (r['Código Empregado'] || '') + '|' + (r['CPF'] || '') + '|' + (r['Arquivo Origem'] || '')] = 1;
+      if (alertasDe(r).length) al++;
+    });
+    $('tReg').textContent = linhas.length;
+    $('tEmp').textContent = Object.keys(emp).length;
+    $('tSoma').textContent = fmtBR(soma);
+    $('tAl').textContent = al;
+    $('tileAl').style.display = al ? '' : 'none';
+    var prev = linhas.slice(0, 6).map(IRRF.gerarLinhaPosicional).join('');
+    var regua = '0         1         2         3         4         5         6\n0123456789012345678901234567890123456789012345678901234567890123456789\n';
+    $('txtPrev').textContent = prev ? (prev) : '';
+  }
+
+  function atualizarResumo() {
+    $('resultado').hidden = linhas.length === 0;
+    recalcular();
+    $('limpar').hidden = arquivos.length === 0 && linhas.length === 0;
+    etapa();
+  }
+
+  $('busca').addEventListener('input', desenharTabela);
+  document.querySelectorAll('.seg button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      filtro = b.getAttribute('data-f');
+      document.querySelectorAll('.seg button').forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+      desenharTabela();
+    });
+  });
   $('addLinha').addEventListener('click', function () {
     var r = {};
     COLUNAS.forEach(function (c) { r[c] = ''; });
-    r['Empresa'] = $('empresa').value.trim();
-    r['Competência'] = $('competencia').value.trim();
+    r['Empresa'] = $('empresa').value.trim(); r['Competência'] = $('competencia').value.trim(); r['Código Rubrica'] = $('rubrica').value.trim(); r['Base IRRF'] = '0,00'; r['Arquivo Origem'] = 'manual';
     linhas.push(r);
+    filtro = 'todas'; document.querySelectorAll('.seg button').forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-f') === 'todas' ? 'true' : 'false'); });
+    $('busca').value = '';
     desenharTabela(); atualizarResumo();
+    var inps = $('tabela').tBodies[0].querySelectorAll('tr:last-child input');
+    if (inps[1]) { inps[1].focus(); inps[1].closest('.table-wrap').scrollTop = 1e9; }
   });
 
+  /* ---------- downloads ---------- */
   function baixar(nome, conteudo, tipo) {
     var blob = new Blob([conteudo], { type: tipo });
     var a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = nome;
+    a.href = URL.createObjectURL(blob); a.download = nome;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
   }
+  function csvCampo(v) { var s = v === undefined || v === null ? '' : String(v); return /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
+  function txtCompleto() { return linhas.map(IRRF.gerarLinhaPosicional).join(''); }
 
-  function csvCampo(v) {
-    var s = v === undefined || v === null ? '' : String(v);
-    return /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  function conferirAntes(acao) {
+    var al = linhas.filter(function (r) { return alertasDe(r).length; }).length;
+    if (al) toast(al + (al === 1 ? ' linha tem' : ' linhas têm') + ' alerta. O arquivo foi gerado mesmo assim.');
+    acao();
   }
-
+  $('baixarTxt').addEventListener('click', function () { conferirAntes(function () { baixar('importacao_irrf.txt', txtCompleto(), 'text/plain;charset=utf-8'); }); });
   $('baixarCsv').addEventListener('click', function () {
-    var out = [COLUNAS.map(csvCampo).join(';')];
-    linhas.forEach(function (r) { out.push(COLUNAS.map(function (c) { return csvCampo(r[c]); }).join(';')); });
-    baixar('extrato_irrf_consolidado.csv', '\uFEFF' + out.join('\r\n') + '\r\n', 'text/csv;charset=utf-8');
+    conferirAntes(function () {
+      var out = [COLUNAS.map(csvCampo).join(';')];
+      linhas.forEach(function (r) { out.push(COLUNAS.map(function (c) { return csvCampo(r[c]); }).join(';')); });
+      baixar('extrato_irrf_consolidado.csv', '\uFEFF' + out.join('\r\n') + '\r\n', 'text/csv;charset=utf-8');
+    });
+  });
+  $('copiarTxt').addEventListener('click', async function () {
+    try { await navigator.clipboard.writeText(txtCompleto()); toast('TXT copiado.'); } catch (e) { toast('Não foi possível copiar. Use o botão de download.'); }
   });
 
-  $('baixarTxt').addEventListener('click', function () {
-    baixar('importacao_irrf.txt', linhas.map(IRRF.gerarLinhaPosicional).join(''), 'text/plain;charset=utf-8');
-  });
-
+  carregarConfig();
+  validarCompetencia();
   desenharLista();
+  desenharTabela();
+  atualizarResumo();
 })();
 </script>
 </body>
