@@ -50,7 +50,8 @@ summary{cursor:pointer;font-weight:600}
 .card.out{border-left-color:var(--red)}.card.out .v{color:var(--red-d)}
 .card.bal{border-left-color:var(--blue)}.card.bal .v{color:var(--blue-d)}
 .check{border-radius:12px;padding:10px 16px;margin:10px 0 0;font-size:.92rem;font-weight:600}
-.check.ok{background:#e8f7ee;color:var(--green-d);border:1px solid #9fd8b5}.check.warn{background:#fff4e0;color:#8a5300;border:1px solid #f5cf8b}
+.check.ok{background:#e8f7ee;color:var(--green-d);border:1px solid #9fd8b5}.check.warn{background:#fff4e0;color:#8a5300;border:1px solid #f5cf8b}.check.info{background:#e8f1fd;color:var(--blue-d);border:1px solid #b9d4f5}
+.guess{color:#8a5300;font-weight:700;cursor:help}
 .sellist{max-height:230px;overflow:auto;border:1px solid #cbd5e1;border-radius:10px;background:#fff;margin:8px 0}
 .sellist label{display:flex;gap:10px;align-items:flex-start;padding:7px 12px;border-bottom:1px solid #eef2f6;cursor:pointer;font-size:.9rem}
 .sellist label:hover{background:#f1f6fd}.sellist label.on{background:#e8f1fd}
@@ -86,7 +87,7 @@ pre{background:#0f172a;color:#e2e8f0;padding:12px;border-radius:10px;overflow:au
 <div class="wrap">
   <div class="hero">
     <h1>🏦 Conversor de Extrato PDF para OFX</h1>
-    <p>Converta o extrato em OFX e gere a configuração de contrapartidas (CTEXTRATO_BANCARIO_CONFIGURACAO) em poucos passos. Tudo roda no seu navegador: o PDF não é enviado a nenhum servidor.</p>
+    <p>Converta o extrato em OFX e gere a configuração de contrapartidas (CTEXTRATO_BANCARIO_CONFIGURACAO) em poucos passos. A leitura reconhece o leiaute do banco sozinha e confere os lançamentos com os saldos do extrato. Tudo roda no seu navegador: o PDF não é enviado a nenhum servidor.</p>
   </div>
   <div class="stepper" id="stepper"></div>
 
@@ -107,6 +108,11 @@ pre{background:#0f172a;color:#e2e8f0;padding:12px;border-radius:10px;overflow:au
         <div id="contaMaxBox" hidden style="margin-top:10px">
           <label style="cursor:pointer"><input type="checkbox" id="ignContaMax"> Ignorar resgates/aplicações do ContaMax</label>
           <div class="hint">Deixe DESMARCADO para importar todos os lançamentos (inclusive os resgates automáticos, que são entradas na conta corrente). Assim o saldo final fecha com o extrato.</div>
+        </div>
+        <div id="otherBox" hidden style="margin-top:10px">
+          <label class="f" for="otherCode">Código do banco no OFX (3 dígitos)</label>
+          <input type="text" id="otherCode" inputmode="numeric" maxlength="3" placeholder="Ex.: 623">
+          <div class="hint">Código COMPE do banco (ex.: 623 = Banco Pan). Em branco, o OFX sai com 000.</div>
         </div>
       </div>
       <div>
@@ -134,6 +140,7 @@ pre{background:#0f172a;color:#e2e8f0;padding:12px;border-radius:10px;overflow:au
     <div id="staleMsg"></div>
     <div class="cards" id="cards"></div>
     <div id="recon"></div>
+    <div id="readInfo"></div>
 
     <div class="sec"><div class="badge">3</div><div><div class="t">Informe as contas de contrapartida</div><div class="s">Digite a conta contábil na frente de cada histórico ou preencha em lote por históricos que começam iguais.</div></div></div>
 
@@ -317,6 +324,638 @@ function pagesToLines(pages){
   return out;
 }
 
+/* ═══════════════════════════ LEITURA UNIVERSAL ═══════════════════════════ */
+const UNI = (() => {
+  const MES3 = {JAN:1,FEV:2,MAR:3,ABR:4,MAI:5,JUN:6,JUL:7,AGO:8,SET:9,OUT:10,NOV:11,DEZ:12};
+  const MESL = {JANEIRO:1,FEVEREIRO:2,MARCO:3,ABRIL:4,MAIO:5,JUNHO:6,JULHO:7,AGOSTO:8,SETEMBRO:9,OUTUBRO:10,NOVEMBRO:11,DEZEMBRO:12};
+  const SG = "[-\\u2212\\u2013\\u2014+]";
+  const RE_MONEY = new RegExp("^(" + SG + ")?(?:R\\$)?(" + SG + ")?(\\()?(\\d{1,3}(?:\\.\\d{3})+|\\d+),(\\d{2})(\\))?(" + SG + "|CR|DB|C|D)?\\*?$", "i");
+  const RE_NEG = /[-\u2212\u2013\u2014]/;
+  const RE_DFULL = /^(\d{1,2})([\/.-])(\d{1,2})\2(\d{4}|\d{2})$/;
+  const RE_DISO = /^(\d{4})-(\d{2})-(\d{2})$/;
+  const RE_DSHORT = /^(\d{1,2})\/(\d{1,2})$/;
+  const RE_LONE_SIGN = /^[-\u2212\u2013\u2014+]$/;
+  const RE_SIGN_RS = /^([-\u2212\u2013\u2014+])R\$$/i;
+  const RE_HEAD_A = /^(?:[A-Z]+(?:-FEIRA)?,?\s+)?(\d{1,2})\s+DE\s+([A-Z]+)(?:\s+DE\s+(\d{4}))?\b/;
+  const RE_HEAD_B = /^(\d{1,2})\s+(JAN|FEV|MAR|ABR|MAI|JUN|JUL|AGO|SET|OUT|NOV|DEZ)[A-Z]*\.?(?:\s+(\d{4}))?\b/;
+  const RE_BAL = /^(?:\d+\s+)*(?:SALDO\b|S\s?A\s?L\s?D\s?O\b|SDO\b|SD\s+CTA|SUB-?TOTAL\b|TOTAL\b)/;
+  const RE_BAL_IGN = /BLOQ|LIMITE|INVEST|\bAPL|PROVIS|FUTUR|CHEQUE|DISPONIVEL\s+C\b|SUBTOTAL|^TOTAL\b/;
+  const RE_PREV = /SALDO\s+(?:ANTERIOR|INICIAL|ANT\b|DE\s+ABERTURA)|SALDO\s+EM\s+\d|SALDO\s+NO\s+INICIO|S\s?A\s?L\s?D\s?O\s*(?:A\s?N\s?T\s?E\s?R\s?I\s?O\s?R|I\s?N\s?I\s?C\s?I\s?A\s?L)/;
+  const RE_SECT = /^(?:TOTAL\s+(?:DE\s+|DAS\s+|DOS\s+)?(?:ENTRADAS?|CREDITOS?|SAIDAS?|DEBITOS?)|ENTRADAS|CREDITOS|SAIDAS|DEBITOS)$/;
+  const RE_STOP = /^(?:ULTIMOS\s+LANCAMENTOS|LANCAMENTOS\s+FUTUROS|PROXIMOS\s+LANCAMENTOS)/;
+  const RE_STOP2 = /^(?:PREVISAO\s+(?:CPMF|IOF|ENCARGOS|TARIFAS)|CONSULTAS\s*-\s*EXTRATO|EXTRATOS?\s*-\s*INVESTIMENTOS?|RESUMO\s+DO\s+MES|LIMITES?\s+DE\s+CREDITO\s+DISPONIVEIS)/;
+  const RE_NOISE = /^(?:PAGINA|PAG\.?|FOLHA)\s*\d+|^\d+\s*(?:DE|\/)\s*\d+$|\bSAC\b|OUVIDORIA|CENTRAL DE ATENDIMENTO|HTTPS?:|WWW\.|\bEMITIDO EM|GERADO EM|^HORA:|IMPRESSO EM|DATA\/HORA|^OBSERVA|^AVISO\b|^0800\s*\d|^4004\s*\d|^-{5,}$|^={5,}$/;
+  const HDR_ROLE = [[/^(?:CRED|ENTRADA)/, "C"], [/^(?:DEB|SAIDA)/, "D"], [/^(?:VALOR|VALORES)/, "A"], [/^SALDO/, "S"]];
+  const HDR_OTHER = /^(?:DATA|DT|DIA|HISTORICO|DESCRICAO|LANCAMENTO|LANCAMENTOS|DOCUMENTO|DOC|DOCTO|DCTO|NR|TIPO|TITULO|CATEGORIA|MOVIMENTACAO|OPERACAO|DETALHES|RAZAO|CNPJ)/;
+  const NEG_KW = /\b(?:PAGAMENTO|PAGTO|PGTO|PAG|ENVIAD[OA]|EMITID[OA]|EMIT|COMPRA|SAQUE|TARIFA|TAR|DEBITO|DEB|TAXA|IOF|JUROS|CHEQUE|BOLETO|DARF|FATURA|MENSALIDADE|ANUIDADE|CESTA|SAIDA|DEVOLVID[OA]|PACOTE|APLICACAO|APLIC)\b/;
+  const POS_KW = /\b(?:RECEBID[OA]|RECEBIMENTO|RECEB|CREDITO|CRED|DEPOSITO|DEP|RESGATE|RENDIMENTO|RENDIMENTOS|ESTORNO|ENTRADA|LIQUIDACAO|SALARIO|REMUNERACAO|REC)\b/;
+
+  const nrm = s => normalize(String(s)).replace(/\s+/g, " ").trim();
+  const cents = v => Math.round(v * 100);
+  const median = a => { if (!a.length) return 0; const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+
+  function pdate(t){
+    let m = RE_DISO.exec(t);
+    if (m) {
+      const y = +m[1], mo = +m[2], d = +m[3];
+      if (y < 1990 || y > 2100 || mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+      return {d, m: mo, y};
+    }
+    m = RE_DFULL.exec(t);
+    if (m) {
+      let y = m[4];
+      if (m[2] !== "/" && y.length !== 4) return null;
+      y = y.length === 2 ? 2000 + (+y) : +y;
+      const d = +m[1], mo = +m[3];
+      if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+      return {d, m: mo, y};
+    }
+    m = RE_DSHORT.exec(t);
+    if (m) {
+      const d = +m[1], mo = +m[2];
+      if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+      return {d, m: mo, y: null};
+    }
+    return null;
+  }
+  function mny(s){
+    const m = RE_MONEY.exec(s);
+    if (!m) return null;
+    const abs = parseFloat(m[4].replace(/\./g, "") + "." + m[5]);
+    const lead = m[1] || m[2], tail = m[7] ? m[7].toUpperCase() : "";
+    let hint = 0;
+    if (lead) hint = RE_NEG.test(lead) ? -1 : 1;
+    else if (m[3] && m[6]) hint = -1;
+    else if (tail) hint = (tail === "D" || tail === "DB" || RE_NEG.test(tail)) ? -1 : 1;
+    return {abs, hint, flag: tail};
+  }
+  function atomize(words){
+    const A = [];
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i];
+      let t = w.text, x1 = w.x1;
+      const nx = words[i + 1];
+      if (nx && mny(nx.text)) {
+        const gap = nx.x0 - w.x1;
+        if (/^R\$$/i.test(t) || RE_SIGN_RS.test(t) || (RE_LONE_SIGN.test(t) && (gap <= 1.6 || (/[\u2212\u2013\u2014+]/.test(t) && gap <= 8)))) {
+          t = t + nx.text; x1 = nx.x1; i++;
+        }
+      }
+      const m = mny(t);
+      if (m) {
+        const n2 = words[i + 1];
+        if (!m.flag && n2 && /^(?:[CD]|CR|DB)$/i.test(n2.text) && n2.x0 - x1 <= 14) {
+          m.flag = n2.text.toUpperCase();
+          if (!m.hint) m.hint = (m.flag === "D" || m.flag === "DB") ? -1 : 1;
+          x1 = n2.x1; i++;
+        }
+        A.push({k: "m", text: t, x0: w.x0, x1, abs: m.abs, hint: m.hint, flag: m.flag});
+        continue;
+      }
+      const d = pdate(t);
+      A.push(d ? {k: "d", text: t, x0: w.x0, x1, d} : {k: "t", text: t, x0: w.x0, x1});
+    }
+    return A;
+  }
+  function headInfo(atoms){
+    const roles = []; let hits = 0, rolesHit = 0, dayX = null;
+    const seen = new Set();
+    for (let i = 0; i < atoms.length; i++) {
+      const a = atoms[i];
+      if (a.k === "m") return {ok: false};
+      const tk = nrm(a.text).replace(/[^A-Z0-9$]/g, "");
+      if (!tk) continue;
+      let hit = null;
+      for (const [re, role] of HDR_ROLE) if (re.test(tk)) { hit = role; break; }
+      if (hit) {
+        let x1 = a.x1;
+        const nx = atoms[i + 1];
+        if (nx && /^\(?R\$\)?$/i.test(nx.text)) x1 = nx.x1;
+        roles.push({role: hit, x0: a.x0, x1});
+        if (!seen.has(tk)) { seen.add(tk); hits++; rolesHit++; }
+      } else if (HDR_OTHER.test(tk)) {
+        if (!seen.has(tk)) { seen.add(tk); hits++; }
+        if (tk === "DIA") dayX = a;
+      }
+    }
+    return {ok: rolesHit >= 1 && hits >= 3, roles, dayX};
+  }
+  function ctxFrom(P){
+    const ls = [];
+    for (const p of P.slice(0, 2)) for (const ln of p.lines) ls.push(nrm(ln.text));
+    const ctx = {start: null, end: null, y0: null, m0: null};
+    const re2 = /(\d{2})\/(\d{2})\/(\d{4})\D{1,24}?(\d{2})\/(\d{2})\/(\d{4})/;
+    for (const s of ls) {
+      const m = re2.exec(s);
+      if (m) {
+        const a = {d: +m[1], m: +m[2], y: +m[3]}, b = {d: +m[4], m: +m[5], y: +m[6]};
+        if (a.y * 372 + a.m * 31 + a.d <= b.y * 372 + b.m * 31 + b.d && b.y - a.y <= 1) { ctx.start = a; ctx.end = b; break; }
+      }
+    }
+    if (!ctx.start) {
+      for (const s of ls) {
+        let m = /(?:MES|PERIODO|COMPETENCIA)[^0-9A-Z]{0,6}([A-Z]+)\s*\/\s*(\d{4})/.exec(s);
+        if (m && MESL[m[1]]) { ctx.start = ctx.end = {d: 1, m: MESL[m[1]], y: +m[2]}; break; }
+        m = /(?:PERIODO|MES|COMPETENCIA)[^0-9]{0,40}(\d{1,2})\s*\/\s*(\d{4})\b/.exec(s);
+        if (m && +m[1] >= 1 && +m[1] <= 12) { ctx.start = ctx.end = {d: 1, m: +m[1], y: +m[2]}; break; }
+      }
+    }
+    if (ctx.start) { ctx.y0 = ctx.end.y; ctx.m0 = ctx.end.m; }
+    return ctx;
+  }
+  function yearFor(ctx, m, fallbackYear){
+    if (ctx.start) {
+      if (ctx.start.y === ctx.end.y) return ctx.start.y;
+      return m >= ctx.start.m ? ctx.start.y : ctx.end.y;
+    }
+    return fallbackYear || new Date().getFullYear();
+  }
+  function headDate(full){
+    let m = RE_HEAD_A.exec(full);
+    if (m && MESL[m[2]]) return {d: +m[1], m: MESL[m[2]], y: m[3] ? +m[3] : null};
+    m = RE_HEAD_B.exec(full);
+    if (m) return {d: +m[1], m: MES3[m[2]], y: m[3] ? +m[3] : null};
+    return null;
+  }
+  function solveSigns(abs, T){
+    const k = abs.length;
+    if (!k) return T === 0 ? [] : null;
+    if (k > 22) return null;
+    const suf = new Array(k + 1).fill(0);
+    for (let i = k - 1; i >= 0; i--) suf[i] = suf[i + 1] + abs[i];
+    let sols = 0, best = null;
+    const cur = new Array(k);
+    (function dfs(i, sum){
+      if (sols > 1) return;
+      if (i === k) { if (sum === T) { sols++; best = cur.slice(); } return; }
+      if (Math.abs(T - sum) > suf[i]) return;
+      cur[i] = 1; dfs(i + 1, sum + abs[i]);
+      cur[i] = -1; dfs(i + 1, sum - abs[i]);
+    })(0, 0);
+    return sols === 1 ? best : null;
+  }
+  function cluster(xs, tol){
+    const idx = xs.map((v, i) => i).sort((a, b) => xs[a] - xs[b]);
+    const cl = [];
+    for (const i of idx) {
+      const last = cl[cl.length - 1];
+      if (last && xs[i] - last.max <= tol) { last.items.push(i); last.max = xs[i]; last.sum += xs[i]; }
+      else cl.push({min: xs[i], max: xs[i], sum: xs[i], items: [i]});
+    }
+    cl.forEach(c => { c.c = c.sum / c.items.length; });
+    return cl;
+  }
+  function tokensOf(L, skipLeadDate){
+    const out = [];
+    const at = L.atoms;
+    for (let i = 0; i < at.length; i++) {
+      const a = at[i];
+      if (a.k === "m") continue;
+      if (a.k === "d" && skipLeadDate && (i === 0 || (i === 1 && at[0].k === "d" && a.d.y))) continue;
+      if (/^\d{1,2}:\d{2}(?::\d{2})?$/.test(a.text)) continue;
+      out.push(a.text);
+    }
+    return out;
+  }
+  function cleanTokens(tk){
+    let t = tk.filter(x => !/^\d{6,}$/.test(x) && !/^[A-Za-z]{2,5}\d{5,}$/.test(x) && !/^\d{1,3}(?:\.\d{3}){3,}$/.test(x) && !/^[|•·]+$/.test(x) && !/^\d{1,3}\.\d{3}$/.test(x) && !/^\d{2}\/\d{2}$/.test(x));
+    while (t.length > 1 && /^\d{1,6}$/.test(t[0]) && t.slice(1).some(x => /[A-Za-zÀ-ÿ]/.test(x))) t.shift();
+    return t;
+  }
+  function kwSign(n){
+    const neg = NEG_KW.test(n), pos = POS_KW.test(n);
+    if (neg && !pos) return -1;
+    if (pos && !neg) return 1;
+    return 0;
+  }
+
+  function parse(pages, opt){
+    opt = opt || {};
+    const P = pages.map(pg => ({pg, lines: groupLines(pg.words)}));
+    const ctx = ctxFrom(P);
+    const C = [];
+    let anyHdr = false;
+    for (let pi = 0; pi < P.length; pi++) {
+      const arr = [];
+      for (const ln of P[pi].lines) {
+        const atoms = atomize(ln.words);
+        const money = atoms.filter(a => a.k === "m");
+        const hd = money.length ? null : headInfo(atoms);
+        if (hd && hd.ok) anyHdr = true;
+        const tAtoms = atoms.filter(a => a.k === "t" || (a.k === "d" && a !== atoms[0]));
+        const t = nrm(tAtoms.map(a => a.text).join(" "));
+        arr.push({pi, ln, atoms, money, hd, t, full: nrm(ln.text), cy: ln.cy, top: ln.top, bottom: ln.bottom, kind: "", date: null, owner: null});
+      }
+      C.push(arr);
+    }
+
+    const rows = [], events = [], summary = [], dupRows = [], preChk = [], prePrev = [];
+    let curDate = null, sect = 0, sectMarks = 0, started = false, stop = false, lastRow = null, firstSig = null, tableEnd = null;
+    let prevPageLast = null, dayOnlyX = null, pendingDay = null;
+    const nPages = C.length;
+    const flushDay = () => { if (pendingDay) { events.push(pendingDay); pendingDay = null; } };
+    const signed = m => cents(m.abs) * (m.hint < 0 ? -1 : 1);
+    for (let pi = 0; pi < nPages && !stop; pi++) {
+      const arr = C[pi];
+      const hdrIdx = arr.findIndex(L => L.hd && L.hd.ok);
+      if (hdrIdx >= 0 && arr[hdrIdx].hd.dayX) dayOnlyX = arr[hdrIdx].hd.dayX;
+      const pageStart = anyHdr ? (hdrIdx >= 0 ? hdrIdx : (started ? 0 : Infinity)) : 0;
+      if (hdrIdx >= 0) started = true;
+      lastRow = null;
+      prevPageLast = rows.length ? rows[rows.length - 1] : null;
+      for (let i = 0; i < arr.length; i++) {
+        const L = arr[i];
+        if (i < pageStart) {
+          L.kind = "skip";
+          if (!rows.length && !prePrev.length && L.money.length) {
+            const t0 = nrm(L.atoms.filter(a => a.k === "t").map(a => a.text).join(" "));
+            if (RE_BAL.test(t0) && RE_PREV.test(t0)) prePrev.push({type: "prev", value: signed(L.money[L.money.length - 1])});
+          }
+          continue;
+        }
+        if (L.hd && L.hd.ok) {
+          const sig = L.hd.roles.map(r => r.role).join("");
+          if (firstSig === null || !rows.length) firstSig = sig;
+          else if (sig !== firstSig) { stop = true; tableEnd = "cabecalho diferente"; break; }
+          L.kind = "hdr"; lastRow = null; continue;
+        }
+        if (RE_STOP.test(L.full) || (rows.length && RE_STOP2.test(L.full))) { stop = true; tableEnd = "fim da tabela"; break; }
+        const a0 = L.atoms[0];
+        if (a0 && a0.k === "d") L.date = a0.d;
+        else if (a0 && a0.k === "t" && dayOnlyX && /^\d{1,2}$/.test(a0.text) && +a0.text >= 1 && +a0.text <= 31 && a0.x0 <= dayOnlyX.x1 + 30 && ctx.m0) L.date = {d: +a0.text, m: ctx.m0, y: ctx.y0};
+        const hasMoney = L.money.length > 0;
+        const hd = a0 && a0.k === "d" ? null : headDate(L.full);
+        if (hd) {
+          flushDay();
+          curDate = hd; sect = 0; L.kind = "head"; lastRow = null;
+          if (hasMoney) {
+            if (/TOTAL\s+DE\s+ENTRADAS?/.test(L.full)) { sect = 1; sectMarks++; }
+            else if (/TOTAL\s+DE\s+SAIDAS?/.test(L.full)) { sect = -1; sectMarks++; }
+            else if (/SALDO/.test(L.full)) pendingDay = {type: "chk", fam: "SALDO DO DIA", value: signed(L.money[L.money.length - 1]), hdr: true, grpIdx: events.length};
+          }
+          continue;
+        }
+        if (!hasMoney) {
+          if (RE_NOISE.test(L.full)) { L.kind = "noise"; lastRow = null; continue; }
+          if (L.date && L.date.y) { curDate = L.date; L.kind = "dtext"; L.owner = lastRow; continue; }
+          L.kind = "text"; L.owner = lastRow;
+          continue;
+        }
+        const tt = nrm(L.atoms.filter((a, j) => (a.k === "t" && !/^(?:R\$|[-\u2212\u2013\u2014+])$/.test(a.text)) || (a.k === "d" && j > 0)).map(a => a.text).join(" "));
+        if (RE_SECT.test(tt)) { sect = /ENTRADA|CREDITO/.test(tt) ? 1 : -1; sectMarks++; L.kind = "sect"; lastRow = null; continue; }
+        if (RE_BAL.test(tt)) {
+          L.kind = "bal"; lastRow = null;
+          if (L.date) curDate = L.date;
+          const isPrev = RE_PREV.test(tt);
+          if (RE_BAL_IGN.test(tt) && !(isPrev && !/BLOQ/.test(tt))) continue;
+          const val = signed(L.money[L.money.length - 1]);
+          if (isPrev) events.push({type: "prev", value: val});
+          else {
+            const ev = {type: "chk", fam: tt.replace(/[^A-Z ]/g, "").replace(/\s+/g, " ").trim().slice(0, 36), value: val};
+            if (rows.length) events.push(ev); else { summary.push(ev); preChk.push(ev); }
+          }
+          continue;
+        }
+        if (L.date) curDate = L.date;
+        const d = L.date || curDate;
+        if (!d) { L.kind = "skip"; continue; }
+        L.bare = L.atoms.every(a => a.k === "m");
+        L.kind = "row";
+        const row = {L, date: d, sect, pi, idx: rows.length, atoms: L.money.map(a => Object.assign({}, a)), dupOf: null};
+        const sigOf = r => r.L.t + "|" + r.atoms.map(a => a.text).join(",");
+        if (pi > 0 && row.atoms.length >= 2 && !rows.some(r => r.pi === pi) && prevPageLast && prevPageLast.pi === pi - 1 && sigOf(prevPageLast) === sigOf(row)) {
+          row.dupOf = prevPageLast; dupRows.push(row); lastRow = prevPageLast; L.owner = prevPageLast; L.kind = "dup";
+          continue;
+        }
+        rows.push(row); events.push({type: "row", row});
+        lastRow = row; L.owner = row;
+      }
+    }
+    flushDay();
+    let rev = false;
+    {
+      let up = 0, down = 0, prevOrd = null;
+      for (const r of rows) {
+        const ord = (r.date.y || 0) * 372 + r.date.m * 31 + r.date.d;
+        if (prevOrd !== null && ord !== prevOrd) {
+          const dl = ord - prevOrd;
+          if (Math.abs(dl) <= 200 || r.date.y) { if (dl > 0) up++; else down++; }
+        }
+        prevOrd = ord;
+      }
+      rev = down >= 2 && down >= 3 * up;
+    }
+    if (rev) {
+      const base = events.filter(e => !e.hdr), hdrs = events.filter(e => e.hdr), cnt = [];
+      let c = 0;
+      for (let i = 0; i <= events.length; i++) { cnt[i] = c; if (i < events.length && !events[i].hdr) c++; }
+      const merged = [];
+      let hi = 0;
+      for (let bi = 0; bi <= base.length; bi++) {
+        while (hi < hdrs.length && cnt[hdrs[hi].grpIdx] === bi) merged.push(hdrs[hi++]);
+        if (bi < base.length) merged.push(base[bi]);
+      }
+      merged.reverse();
+      for (let i = preChk.length - 1; i >= 0; i--) merged.push(preChk[i]);
+      events.splice(0, events.length, ...merged);
+      rows.reverse();
+    }
+    if (prePrev.length) events.unshift(...prePrev);
+    const meta = {tableEnd, n: 0, k: 0, attach: null, roles: null, chain: {ok: 0, bad: 0}, how: {}, guesses: 0, initial: null, final: null, family: null, sectMode: sectMarks >= 2, datedShare: 0, pages: nPages, reversed: rev, bads: [], regress: 0, regressAt: null, dbg: null};
+    if (!rows.length) return {tx: [], meta};
+
+    /* modo de associação do texto às linhas */
+    let votes = 0, pgs = 0;
+    for (const arr of C) {
+      const hi = arr.findIndex(L => L.kind === "hdr"), fr = arr.findIndex(L => L.kind === "row");
+      if (hi < 0 || fr < 0 || fr < hi) continue;
+      pgs++;
+      if (arr.slice(hi + 1, fr).some(L => L.kind === "text")) votes++;
+    }
+    meta.attach = opt.attach || (pgs && votes / pgs >= 0.5 ? "around" : "below");
+
+    /* linhas sem data própria só valem quando o leiaute agrupa por dia */
+    const bareDrop = new Set();
+    for (const r of rows) {
+      if (!r.L.bare) continue;
+      const near = C[r.pi].some(L => (L.kind === "text" || L.kind === "dtext") && Math.abs(L.cy - r.L.cy) <= 26);
+      if (!near) bareDrop.add(r);
+    }
+    if (bareDrop.size) {
+      for (let i = rows.length - 1; i >= 0; i--) if (bareDrop.has(rows[i])) rows.splice(i, 1);
+      for (let i = events.length - 1; i >= 0; i--) if (events[i].type === "row" && bareDrop.has(events[i].row)) events.splice(i, 1);
+      if (!rows.length) return {tx: [], meta};
+    }
+    const datedShare = rows.filter(r => r.L.date).length / rows.length;
+    meta.datedShare = Math.round(datedShare * 100) / 100;
+    const dropSet = new Set();
+    if (datedShare >= 0.7) for (const r of rows) if (!r.L.date) dropSet.add(r);
+
+    /* colunas numéricas */
+    const live = () => rows.filter(r => !dropSet.has(r));
+    const axes = {x1: a => a.x1, x0: a => a.x0, xc: a => (a.x0 + a.x1) / 2};
+    const allAtoms = [];
+    for (const r of live()) for (const a of r.atoms) allAtoms.push(a);
+    const concentration = fn => {
+      const bins = new Map();
+      for (const a of allAtoms) { const b = Math.round(fn(a) / 3); bins.set(b, (bins.get(b) || 0) + 1); }
+      const top = [...bins.values()].sort((p, q) => q - p).slice(0, 3).reduce((p, q) => p + q, 0);
+      return top / Math.max(1, allAtoms.length);
+    };
+    let axName = "x1", axBest = -1;
+    for (const nm of ["x1", "x0", "xc"]) { const sc = concentration(axes[nm]) + (nm === "x1" ? 0.001 : 0); if (sc > axBest) { axBest = sc; axName = nm; } }
+    const ax = axes[axName];
+    meta.axis = axName;
+    const xs = allAtoms.map(ax);
+    let cls = cluster(xs, 9);
+    const share = c => c.items.length / Math.max(1, live().length);
+    cls = cls.filter(c => (share(c) >= 0.1 && c.items.length >= 3) || cls.length === 1);
+    if (cls.length > 3) cls = cls.slice().sort((a, b) => b.items.length - a.items.length).slice(0, 3);
+    cls.sort((a, b) => a.c - b.c);
+    cls.forEach((c, ci) => { c.ci = ci; });
+    for (const r of live()) {
+      const keep = [];
+      for (const a of r.atoms) {
+        let best = -1, bd = 1e9;
+        cls.forEach((c, ci) => { const dd = Math.abs(ax(a) - c.c); if (dd < bd) { bd = dd; best = ci; } });
+        if (best >= 0 && bd <= 14) { a.ci = best; keep.push(a); }
+      }
+      r.atoms = keep;
+      if (!keep.length) dropSet.add(r);
+    }
+    if (dropSet.size) {
+      for (let i = rows.length - 1; i >= 0; i--) if (dropSet.has(rows[i])) rows.splice(i, 1);
+      for (let i = events.length - 1; i >= 0; i--) if (events[i].type === "row" && dropSet.has(events[i].row)) events.splice(i, 1);
+      if (!rows.length) return {tx: [], meta};
+    }
+    const k = cls.length;
+    meta.k = k;
+    cls.forEach(c => { c.n = 0; c.x0 = 1e9; c.x1 = -1e9; });
+    for (const r of rows) for (const a of r.atoms) { const c = cls[a.ci]; c.n++; c.x0 = Math.min(c.x0, a.x0); c.x1 = Math.max(c.x1, a.x1); }
+    const co = Array.from({length: k}, () => new Array(k).fill(0));
+    for (const r of rows) { const s = new Set(r.atoms.map(a => a.ci)); for (const i of s) for (const j of s) co[i][j]++; }
+
+    /* rótulos do cabeçalho */
+    const labs = [];
+    for (const arr of C) for (const L of arr) if (L.kind === "hdr") for (const r of L.hd.roles) labs.push(r);
+    const lab = new Array(k).fill(null);
+    if (labs.length) {
+      const pairs = [];
+      cls.forEach((c, ci) => labs.forEach(l => {
+        const gap = Math.max(0, l.x0 - c.x1, c.x0 - l.x1);
+        if (gap <= 60) pairs.push({ci, role: l.role, gap});
+      }));
+      pairs.sort((a, b) => a.gap - b.gap);
+      for (const p of pairs) if (lab[p.ci] === null) lab[p.ci] = p.role;
+    }
+
+    /* hipóteses de papéis das colunas */
+    const hyps = [];
+    if (k === 1) hyps.push(["A"], ["C"], ["D"]);
+    else if (k === 2) hyps.push(["A", "S"], ["D", "C"], ["C", "D"], ["C", "S"], ["D", "S"]);
+    else if (k === 3) hyps.push(["D", "C", "S"], ["C", "D", "S"]);
+    let cand = hyps.filter(h => h.every((r, i) => lab[i] === null || lab[i] === r));
+    if (!cand.length) cand = hyps;
+    const excl = (i, j) => { const m = Math.min(cls[i].n, cls[j].n); return m ? co[i][j] / m : 0; };
+
+    const rowRes = new Map();
+    let tipoRows = 0;
+    for (const r of rows) { const n = nrm(r.L.t).split(" "); if (n.some(x => x === "CREDITO" || x === "ENTRADA" || x === "DEBITO" || x === "SAIDA")) tipoRows++; }
+    const tipoDoc = tipoRows / rows.length >= 0.6;
+    const tipoSign = n => {
+      const toks = n.split(" ");
+      const c = toks.some(x => x === "CREDITO" || x === "ENTRADA"), d = toks.some(x => x === "DEBITO" || x === "SAIDA");
+      return c && !d ? 1 : d && !c ? -1 : 0;
+    };
+    const build = h => {
+      rowRes.clear();
+      let neg = 0, pos = 0;
+      if (h.includes("A")) {
+        const ai = h.indexOf("A");
+        for (const r of rows) for (const a of r.atoms) if (a.ci === ai) { if (a.hint < 0) neg++; else if (a.hint > 0) pos++; }
+      }
+      const conv = neg >= 1 && pos === 0 ? 1 : pos >= 1 && neg === 0 ? -1 : 0;
+      for (const r of rows) {
+        let amt = null, abs = 0, S = null, how = "";
+        const byRole = {};
+        for (const a of r.atoms) (byRole[h[a.ci]] = byRole[h[a.ci]] || []).push(a);
+        const pick = arr => arr.reduce((b, x) => (!b || x.abs > b.abs ? x : b), null);
+        if (byRole.S) { const s = byRole.S[byRole.S.length - 1]; S = cents(s.abs) * (s.hint < 0 ? -1 : 1); }
+        const dA = byRole.D && pick(byRole.D), cA = byRole.C && pick(byRole.C);
+        if (dA && cA) { const chosen = dA.abs >= cA.abs ? dA : cA; abs = cents(chosen.abs); amt = chosen === dA ? -abs : abs; how = "col"; }
+        else if (dA) { abs = cents(dA.abs); amt = -abs; how = "col"; }
+        else if (cA) { abs = cents(cA.abs); amt = abs; how = "col"; }
+        else if (byRole.A) {
+          const a = byRole.A[byRole.A.length - 1];
+          abs = cents(a.abs);
+          if (a.hint) { amt = a.hint * abs; how = "hint"; }
+          else if (meta.sectMode && r.sect) { amt = r.sect * abs; how = "sect"; }
+          else if (conv) { amt = conv * abs; how = "conv"; }
+          else if (tipoDoc) { const ts = tipoSign(nrm(r.L.t)); if (ts) { amt = ts * abs; how = "tipo"; } }
+        }
+        rowRes.set(r, {amt, abs, S, how});
+      }
+    };
+    const chainRun = (fam, mode) => {
+      let prev = null, acc = 0, unk = [], ok = 0, bad = 0, last = null;
+      const touch = S => {
+        if (prev !== null) {
+          const T = S - prev - acc;
+          if (!unk.length) { if (T === 0) ok++; else { bad++; if (mode === 0 && meta.bads.length < 8) meta.bads.push({at: last, T: T / 100}); } }
+          else if (mode > 0) {
+            const sol = solveSigns(unk.map(r => rowRes.get(r).abs), T);
+            if (sol) { if (mode === 2) unk.forEach((r, i) => { const x = rowRes.get(r); x.amt = sol[i] * x.abs; x.how = "chain"; }); ok++; }
+            else bad++;
+          }
+        }
+        prev = S; acc = 0; unk = [];
+      };
+      for (const ev of events) {
+        if (ev.type === "prev") { prev = ev.value; acc = 0; unk = []; }
+        else if (ev.type === "row") {
+          const x = rowRes.get(ev.row);
+          if (!x || !x.abs) continue;
+          last = {d: ev.row.date.d, m: ev.row.date.m, t: ev.row.L.t.slice(0, 40)};
+          if (x.amt === null) unk.push(ev.row); else acc += x.amt;
+          if (fam === "#S" && x.S !== null) touch(x.S);
+        } else if (ev.type === "chk" && ev.fam === fam) touch(ev.value);
+      }
+      return {ok, bad};
+    };
+    const bestFamily = mode => {
+      const fams = new Set(["#S"]);
+      for (const ev of events) if (ev.type === "chk") fams.add(ev.fam);
+      let best = null;
+      for (const fam of fams) {
+        const res = chainRun(fam, mode);
+        const score = res.ok - 2 * res.bad;
+        if (res.ok + res.bad > 0 && (!best || score > best.score || (score === best.score && res.ok > best.ok))) best = {fam, score, ok: res.ok, bad: res.bad};
+      }
+      return best;
+    };
+    const kwScore = () => {
+      let s = 0;
+      for (const r of rows) {
+        const x = rowRes.get(r);
+        if (!x || x.amt === null) continue;
+        const kw = kwSign(nrm(r.L.t));
+        if (kw) s += (kw === Math.sign(x.amt)) ? 1 : -1;
+      }
+      return s;
+    };
+    let bestH = null;
+    for (const h of cand) {
+      build(h);
+      const fb = bestFamily(1);
+      let score = fb ? fb.score * 10 : 0;
+      for (let i = 0; i < k; i++) if (lab[i] === h[i]) score += 6;
+      const pairIdx = h.map((r, i) => (r === "D" || r === "C") ? i : -1).filter(i => i >= 0);
+      if (pairIdx.length === 2) score += excl(pairIdx[0], pairIdx[1]) <= 0.2 ? 4 : -8;
+      if (h[0] === "A" && h[1] === "S") score += co[0][1] >= 0.5 * Math.min(cls[0].n, cls[1].n) ? 3 : -6;
+      score += Math.max(-3, Math.min(3, kwScore() / Math.max(1, rows.length) * 6));
+      if (h[0] !== "A" && h.length - (h.includes("S") ? 1 : 0) === 1 && lab.every(l => l === null)) score -= 2;
+      if (!bestH || score > bestH.score) bestH = {h, score};
+    }
+    const roles = bestH.h;
+    build(roles);
+    meta.roles = roles.join("");
+    if (opt.debug) meta.dbg = {cls: cls.map(c => ({c: Math.round(c.c), n: c.n, x0: Math.round(c.x0), x1: Math.round(c.x1)})), lab, rows: rows.slice(0, opt.debug).map(r => ({d: r.date.d + "/" + r.date.m, t: r.L.t.slice(0, 40), a: r.atoms.map(a => a.text + "@" + Math.round(a.x1) + ">" + a.ci).join(" ")}))};
+
+    /* sinais pendentes: encadeamento de saldos -> tipo -> palavras-chave */
+    const fb = bestFamily(1);
+    if (fb) { meta.family = fb.fam; chainRun(fb.fam, 2); }
+    for (const r of rows) {
+      const x = rowRes.get(r);
+      if (!x || !x.abs || x.amt !== null) continue;
+      const n = nrm(r.L.t), ts = tipoSign(n);
+      if (ts) { x.amt = ts * x.abs; x.how = "tipo"; continue; }
+      const kw = kwSign(n);
+      x.amt = (kw || 1) * x.abs; x.how = "guess"; x.guess = true;
+    }
+    for (const r of rows) { const x = rowRes.get(r); if (x && x.abs) meta.how[x.how] = (meta.how[x.how] || 0) + 1; }
+    meta.guesses = meta.how.guess || 0;
+    if (fb) meta.chain = chainRun(fb.fam, 0);
+
+    /* saldos inicial e final */
+    for (const ev of events) if (ev.type === "prev") { meta.initial = ev.value / 100; break; }
+    let acc = 0, lastV = null, firstChk = null;
+    for (const ev of events) {
+      if (ev.type === "row") {
+        const x = rowRes.get(ev.row);
+        if (!x || !x.abs) continue;
+        acc += x.amt;
+        if (fb && fb.fam === "#S" && x.S !== null) { if (firstChk === null) firstChk = x.S - acc; lastV = x.S; }
+      } else if (ev.type === "chk" && fb && ev.fam === fb.fam) { if (firstChk === null) firstChk = ev.value - acc; lastV = ev.value; }
+    }
+    if (meta.initial === null && firstChk !== null) meta.initial = firstChk / 100;
+    if (lastV !== null) meta.final = lastV / 100;
+    else {
+      const sf = summary.filter(e => /FINAL|ATUAL|DO PERIODO/.test(e.fam));
+      if (sf.length) meta.final = sf[sf.length - 1].value / 100;
+    }
+    if (meta.initial === null) {
+      const si = summary.filter(e => /INICIAL|ANTERIOR/.test(e.fam));
+      if (si.length) meta.initial = si[0].value / 100;
+    }
+
+    /* descrições */
+    const desc = new Map();
+    for (const r of rows) desc.set(r, {main: r.L, extra: []});
+    if (meta.attach === "below") {
+      for (const arr of C) for (const L of arr) {
+        if ((L.kind === "text" || L.kind === "dtext") && L.owner) {
+          const d = desc.get(L.owner);
+          if (!d) continue;
+          const prevL = d.extra.length ? d.extra[d.extra.length - 1] : d.main;
+          if (L.cy - prevL.cy <= 26 && d.extra.length < 6) d.extra.push(L);
+        }
+      }
+    } else {
+      for (let pi = 0; pi < C.length; pi++) {
+        const rp = rows.filter(r => r.pi === pi).concat(dupRows.filter(r => r.pi === pi));
+        if (!rp.length) continue;
+        rp.sort((a, b) => a.L.cy - b.L.cy);
+        const pitch = median(rp.slice(1).map((r, i) => r.L.cy - rp[i].L.cy).filter(v => v > 0));
+        const maxD = Math.max(10, Math.min(28, (pitch || 30) * 0.75));
+        for (const L of C[pi]) {
+          if (L.kind !== "text" && L.kind !== "dtext") continue;
+          let best = null, bd = 1e9;
+          for (const r of rp) { const dd = Math.abs(r.L.cy - L.cy); if (dd < bd) { bd = dd; best = r; } }
+          if (best && bd <= maxD) desc.get(best.dupOf || best).extra.push(L);
+        }
+      }
+    }
+
+    const tx = [];
+    let fy = null;
+    for (const r of rows) if (r.date.y) { fy = r.date.y; break; }
+    for (const r of rows) {
+      const x = rowRes.get(r);
+      if (!x || !x.abs) continue;
+      const dd = desc.get(r);
+      const parts = [{cy: r.L.cy, toks: tokensOf(r.L, true)}];
+      for (const L of dd.extra) parts.push({cy: L.cy, toks: tokensOf(L, L.kind === "dtext")});
+      parts.sort((a, b) => a.cy - b.cy);
+      let text = cleanTokens([].concat(...parts.map(p => p.toks))).join(" ").replace(/\s+/g, " ").trim();
+      if (!text) text = [].concat(...parts.map(p => p.toks)).join(" ").replace(/\s+/g, " ").trim() || "SEM DESCRICAO";
+      const y = r.date.y || yearFor(ctx, r.date.m, fy);
+      const dt = new Date(y, r.date.m - 1, r.date.d);
+      if (dt.getFullYear() !== y || dt.getMonth() !== r.date.m - 1 || dt.getDate() !== r.date.d) continue;
+      tx.push({date: dt, amount: x.amt / 100, description: text, guess: !!x.guess});
+    }
+    let regress = 0, rgFrom = null, rgTo = null;
+    for (let i = 1; i < tx.length; i++) {
+      const dl = (tx[i].date - tx[i - 1].date) / 86400000;
+      if (dl < -10 && dl > -200) { regress++; if (!rgFrom) { rgFrom = tx[i - 1].date; rgTo = tx[i].date; } }
+    }
+    meta.regress = regress;
+    meta.regressAt = regress ? {from: rgFrom, to: rgTo} : null;
+    meta.n = tx.length;
+    return {tx, meta};
+  }
+  return {parse, atomize, mny, pdate};
+})();
+
 /* ═══════════════════════════ PARSERS ═══════════════════════════ */
 const BP = {
   parseDate(s){
@@ -344,11 +983,14 @@ const BP = {
     if (last !== null) return last;
     const reBB = /\bS A L D O\s+(-?[\d.]+,\d{2})\s*([CD])\b/;
     for (const l of lines) { const m = reBB.exec(normalize(l)); if (m) { const v = toFloat(m[1]); if (!isNaN(v)) last = m[2] === "D" ? -v : v; } }
-    return last;
+    if (last !== null) return last;
+    const reTot = /^TOTAL\s+-?[\d.]+,\d{2}\s+-?[\d.]+,\d{2}\s+(-?[\d.]+,\d{2})$/;
+    for (const l of lines) { const m = reTot.exec(normalize(l).trim()); if (m) { const v = toFloat(m[1]); if (!isNaN(v)) return v; } }
+    return null;
   },
   account(lines){
     const txt = normalize(lines.slice(0, 20).join(" "));
-    const m = /AGENCIA:?\s*(\d+).*?CONTA:?\s*([\d-]+)/.exec(txt) || /AGENCIA\s+(\d+)(?:-[0-9X])?\s+CONTA(?:\s+CORRENTE)?\s*:?\s*(\d+(?:-[0-9X])?)/.exec(txt);
+    const m = /AGENCIA:?\s*(\d+).*?CONTA:?\s*([\d-]+)/.exec(txt) || /AGENCIA\s+(\d+)(?:-[0-9X])?\s+CONTA(?:\s+CORRENTE)?\s*:?\s*(\d+(?:-[0-9X])?)/.exec(txt) || /\bAG:\s*(\d+)\s*\|\s*CC:\s*([\d-]+)/.exec(txt);
     return m ? [m[1], m[2].replace(/-/g, "")] : [null, null];
   },
 
@@ -622,69 +1264,133 @@ const BP = {
       sign: (v, tp) => tp.toUpperCase() === "D" ? -Math.abs(v) : v
     });
   },
-  bradesco(lines){
+  BRAD_DATE: /^\d{2}\/\d{2}\/\d{4}$/,
+  BRAD_VAL: /^-?\d{1,3}(?:\.\d{3})*,\d{2}$/,
+  BRAD_SKIP: ["SALDO ANTERIOR", "ULTIMO SALDO"],
+  bradHeader(ln){
+    const t = ln.words.map(w => normalize(w.text));
+    const iD = t.indexOf("DATA"), iL = t.findIndex(x => x.startsWith("LANCAMENTO")), iC = t.findIndex(x => x.startsWith("DCTO"));
+    const iCr = t.findIndex(x => x.startsWith("CREDITO")), iDb = t.findIndex(x => x.startsWith("DEBITO")), iS = t.indexOf("SALDO");
+    if (iD < 0 || iL <= iD || iC <= iL || iCr <= iC || iDb <= iCr || iS <= iDb) return null;
+    const ws = ln.words, dbEnd = ws[iDb + 1] && /^\(R\$\)$/.test(ws[iDb + 1].text) ? ws[iDb + 1].x1 : ws[iDb].x1;
+    return {top: ln.top, dateMax: ws[iL].x0 - 5, lanc: ws[iL].x0 - 3, dcto: ws[iC].x0 - 6, debit: ws[iDb].x0 - 12, split: (dbEnd + ws[iS].x0) / 2};
+  },
+  bradescoCoord(pages){
+    const MAX_DIST = 14, records = [];
+    let date = null, done = false, lay = null;
+    for (const page of pages) {
+      if (done) break;
+      let hdr = null, yStart = -1e9, yEnd = 1e9;
+      for (const ln of groupLines(page.words)) {
+        const h = BP.bradHeader(ln);
+        if (h && !hdr) { hdr = h; yStart = h.top + 4; if (!lay) lay = h; continue; }
+        const n = normalize(ln.text);
+        if ((hdr || lay) && (/^TOTAL\s+-?\d/.test(n) || n.startsWith("ULTIMOS LANCAMENTOS"))) { yEnd = ln.top - 1; done = true; break; }
+      }
+      const G = hdr || lay;
+      if (!G) continue;
+      const body = page.words.filter(w => w.top > yStart && w.top < yEnd);
+      const cyOf = w => (w.top + w.bottom) / 2;
+      const anchors = body.filter(w => w.x1 > G.split && BP.BRAD_VAL.test(w.text)).map(w => ({cy: cyOf(w), words: []})).sort((a, b) => a.cy - b.cy);
+      if (!anchors.length) continue;
+      const isDesc = w => w.x0 >= G.lanc && w.x0 < G.dcto && !BP.BRAD_DATE.test(w.text);
+      for (const w of body) {
+        if (!isDesc(w)) continue;
+        const cy = cyOf(w);
+        let best = anchors[0];
+        for (const a of anchors) if (Math.abs(a.cy - cy) < Math.abs(best.cy - cy)) best = a;
+        if (Math.abs(best.cy - cy) <= MAX_DIST) best.words.push(w);
+      }
+      for (const a of anchors) {
+        const row = body.filter(w => Math.abs(cyOf(w) - a.cy) <= 3);
+        const vals = row.filter(w => w.x1 <= G.split && BP.BRAD_VAL.test(w.text)).sort((x, y) => x.x0 - y.x0);
+        if (!vals.length) continue;
+        const dw = row.find(w => w.x0 < G.dateMax && BP.BRAD_DATE.test(w.text));
+        if (dw) date = dw.text;
+        if (!date) continue;
+        const v = vals[vals.length - 1];
+        const toks = groupLines(a.words).map(l => l.text).join(" ").split(/\s+/).filter(t => t && !/^\d{5,}$/.test(t));
+        if (toks.length && /^\d{2}\/\d{2}$/.test(toks[toks.length - 1])) toks.pop();
+        records.push({date, val: v.text, deb: v.text.startsWith("-") || v.x0 >= G.debit, desc: toks.join(" ")});
+      }
+    }
+    return records;
+  },
+  bradMontar(records){
+    const out = [];
+    for (const r of records) {
+      const d = normalize(r.desc);
+      if (!r.desc || BP.BRAD_SKIP.some(s => d.includes(s))) continue;
+      const dt = BP.parseDate(r.date), v = toFloat(r.val);
+      if (!dt || isNaN(v)) continue;
+      out.push({date: dt, amount: r.deb ? -Math.abs(v) : Math.abs(v), description: r.desc});
+    }
+    return out;
+  },
+  bradesco(lines, pages){
+    if (pages) {
+      try { const tx = BP.bradMontar(BP.bradescoCoord(pages)); if (tx.length) return tx; } catch (e) { console.error(e); }
+    }
     return BP.generic(lines, {
       re: /(\d{2}\/\d{2}(?:\/\d{2,4})?)\s+(.+?)\s+(-?[\d.]+,\d{2})([+-])?/i,
       skip: ["SALDO ANTERIOR", "ULTIMO SALDO"],
       sign: (v, sg, raw) => (sg === "-" || raw.startsWith("-")) ? -Math.abs(v) : v
     });
   },
-  caixa(lines){
-    return BP.generic(lines, {
-      re: /(\d{2}\/\d{2}(?:\/\d{2,4})?)\s*(?:\d+)?\s+(.+?)\s+([\d.]+,\d{2})\s*([CD])/i,
-      skip: ["SALDO ANTER", "SALDO DIA"],
-      sign: (v, tp) => tp.toUpperCase() === "D" ? -Math.abs(v) : v
-    });
-  },
   fallback(lines){
     return BP.generic(lines, {
       re: /(\d{2}\/\d{2}(?:\/\d{2,4})?)\s+(.+?)\s+(-?[\d.]+,\d{2})\s*([CD])?/i,
-      skip: ["SALDO ANTERIOR", "RENDIMENTO", "TOTAL"],
+      skip: ["SALDO", "RENDIMENTO", "TOTAL"],
       sign: (v, tp) => (tp && tp.toUpperCase() === "D") ? -Math.abs(v) : v
     });
   }
 };
 
+const OUTRO_BANCO = "Outro banco (leitura automática)";
 const BANKS = {
   "Itaú Unibanco (341)":           ["itau", "341"],
   "Bradesco (237)":                ["bradesco", "237"],
   "Santander (033)":               ["santander", "033"],
   "Banco do Brasil (001)":         ["bb", "001"],
-  "Caixa Econômica Federal (104)": ["caixa", "104"],
-  "Sicoob (756)":                  ["fallback", "756"],
-  "Sicredi (748)":                 ["fallback", "748"],
-  "Banco Inter (077)":             ["fallback", "077"],
-  "Nubank (260)":                  ["fallback", "260"],
-  "C6 Bank (336)":                 ["fallback", "336"],
-  "Banrisul (041)":                ["fallback", "041"],
-  "Stone Pagamentos (197)":        ["fallback", "197"],
-  "Unicred (136)":                 ["fallback", "136"],
-  "Mercado Pago (323)":            ["fallback", "323"]
+  "Caixa Econômica Federal (104)": ["uni", "104"],
+  "Sicoob (756)":                  ["uni", "756"],
+  "Sicredi (748)":                 ["uni", "748"],
+  "Banco Inter (077)":             ["uni", "077"],
+  "Nubank (260)":                  ["uni", "260"],
+  "C6 Bank (336)":                 ["uni", "336"],
+  "Banrisul (041)":                ["uni", "041"],
+  "Stone Pagamentos (197)":        ["uni", "197"],
+  "Unicred (136)":                 ["uni", "136"],
+  "Mercado Pago (323)":            ["uni", "323"],
+  [OUTRO_BANCO]:                   ["uni", "000"]
 };
 const BANK_SIGNATURES = [
   ["Santander (033)", [["SANTANDER",3],["CONTAMAX",5],["INTERNET BANKING EMPRESARIAL",4],["BLOQUEIO DIA",3],["4004 2125",4],["0800 702 2125",4]]],
   ["Itaú Unibanco (341)", [["ITAU UNIBANCO",5],["BANCO ITAU",4],["ITOKEN",4],["0300 789 8484",4],["ITAU.COM.BR",4],["SALDO TOTAL DISPONIVEL DIA",5],["RAZAO SOCIAL CNPJ/CPF VALOR",5]]],
-  ["Bradesco (237)", [["BANCO BRADESCO",5],["BRADESCO S.A",5],["BRADESCO PRIME",4],["BRADESCO",3],["0800 704 8383",4]]],
+  ["Bradesco (237)", [["BANCO BRADESCO",5],["BRADESCO S.A",5],["BRADESCO PRIME",4],["BRADESCO",3],["0800 704 8383",4],["EXTRATO CONSOLIDADO / POR PERIODO",5],["DCTO. CREDITO (R$) DEBITO (R$) SALDO (R$)",5],["INVESTIMENTO SEM BAIXA AUTOMATICA",3]]],
   ["Banco do Brasil (001)", [["BANCO DO BRASIL",5],["BB.COM.BR",5],["0800 729 0722",4],["AGENCIA BB",3],["DT. BALANCETE DT. MOVIMENTO",6],["CONSULTAS - EXTRATO DE CONTA CORRENTE",4]]],
   ["Caixa Econômica Federal (104)", [["CAIXA ECONOMICA FEDERAL",5],["CEF",2],["0800 726 0101",4],["CAIXA.GOV",4]]],
-  ["Sicoob (756)", [["SICOOB",5],["0800 642 2200",4]]],
+  ["Sicoob (756)", [["SICOOB",5],["BANCOOB",5],["BANCO COOPERATIVO DO BRASIL",5],["0800 642 2200",4]]],
   ["Sicredi (748)", [["SICREDI",5],["0800 724 7220",4]]],
   ["Banco Inter (077)", [["BANCO INTER",5],["INTER S.A",4],["CONTA DIGITAL INTER",5]]],
   ["Nubank (260)", [["NUBANK",5],["NU PAGAMENTOS",5],["NUCONTA",4]]],
-  ["C6 Bank (336)", [["C6 BANK",5],["C6 S.A",4]]],
+  ["C6 Bank (336)", [["C6 BANK",5],["BANCO C6",5],["C6 S.A",4]]],
   ["Banrisul (041)", [["BANRISUL",5],["BANCO DO ESTADO DO RIO GRANDE",4]]],
-  ["Stone Pagamentos (197)", [["STONE PAGAMENTOS",5],["STONECO",4]]],
+  ["Stone Pagamentos (197)", [["STONE PAGAMENTOS",5],["STONE INSTITUICAO",5],["STONECO",4]]],
   ["Unicred (136)", [["UNICRED",5]]],
   ["Mercado Pago (323)", [["MERCADO PAGO",5],["MERCADOPAGO",5]]]
 ];
-function detectBank(lines){
-  const head = normalize(lines.slice(0, 40).join(" "));
-  let best = null, bestScore = 0;
-  for (const [bank, sigs] of BANK_SIGNATURES) {
-    const total = sigs.reduce((a, [t, w]) => a + (head.includes(t) ? w : 0), 0);
-    if (total > bestScore) { bestScore = total; best = bank; }
-  }
-  return best;
+function detectBank(lines, tail){
+  const pick = txt => {
+    const head = normalize(txt);
+    let best = null, bestScore = 0;
+    for (const [bank, sigs] of BANK_SIGNATURES) {
+      const total = sigs.reduce((a, [t, w]) => a + (head.includes(t) ? w : 0), 0);
+      if (total > bestScore) { bestScore = total; best = bank; }
+    }
+    return best;
+  };
+  return pick(lines.slice(0, 40).join(" ")) || (tail && tail.length ? pick(tail.join(" ")) : null);
 }
 
 /* ═══════════════════════════ OFX / TXT / CSV ═══════════════════════════ */
@@ -775,26 +1481,28 @@ function renderBankPill(){
   const el = $("bankPill");
   if (!S.bytes) el.innerHTML = '<span class="pill warn">Aguardando o envio do extrato…</span>';
   else if (S.detected) el.innerHTML = `<span class="pill ok">✅ Banco identificado: ${esc(S.detected)}</span>`;
-  else el.innerHTML = '<span class="pill warn">⚠️ Banco não identificado — selecione manualmente</span>';
+  else el.innerHTML = '<span class="pill warn">⚠️ Banco não identificado — a leitura automática será usada (ou escolha o banco na lista)</span>';
   $("contaMaxBox").hidden = $("bankSel").value !== "Santander (033)";
+  $("otherBox").hidden = $("bankSel").value !== OUTRO_BANCO;
 }
 
 async function onFile(file){
   if (!file) return;
+  $("readBtn").disabled = true;
   $("readMsg").innerHTML = '<div class="msg info"><span class="spin" style="border-color:#2d7dd2;border-top-color:transparent"></span>Lendo o PDF…</div>';
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const pages = await extractPages(bytes);
     const lines = pagesToLines(pages);
     S.bytes = bytes; S.fileName = file.name; S.pages = pages; S.lines = lines;
-    S.detected = detectBank(pagesToLines(pages.slice(0, 2)));
+    S.detected = detectBank(pagesToLines(pages.slice(0, 2)), lines.slice(-15));
     S.parsed = null; S.cfg = [];
     $("fileName").textContent = "✔ " + file.name;
-    if (S.detected) $("bankSel").value = S.detected;
+    $("bankSel").value = S.detected || OUTRO_BANCO;
     for (const id of ["bankSel", "contaBanco", "codiEmp", "saldoIni"]) $(id).disabled = false;
     $("readBtn").disabled = false;
     $("result").hidden = true;
-    $("readMsg").innerHTML = "";
+    $("readMsg").innerHTML = lines.length ? "" : '<div class="msg err">Este PDF não tem texto selecionável (parece uma imagem digitalizada). Baixe o extrato em PDF direto do internet banking.</div>';
     renderBankPill(); renderStepper();
   } catch (e) {
     console.error(e);
@@ -802,27 +1510,95 @@ async function onFile(file){
   }
 }
 
+const TUNED_FN = new Set(["itau", "bradesco", "santander", "bb"]);
+const r2 = v => Math.round(v * 100) / 100;
+const sumAmt = tx => r2(tx.reduce((a, t) => a + t.amount, 0));
+const txKeys = tx => tx.map(t => ymd(t.date) + "|" + t.amount.toFixed(2)).sort().join(";");
+
+function evalTuned(tx, ign){
+  const fin = BP.finalBalance(S.lines);
+  if (fin === null || ign) return {state: "none"};
+  return {state: Math.abs(r2(BP.initialBalance(S.lines) + sumAmt(tx)) - fin) < 0.005 ? "ok" : "bad"};
+}
+function evalUni(u){
+  const m = u.meta;
+  if (!m || !u.tx.length || !(m.chain.ok + m.chain.bad)) return {state: "none"};
+  let ok = m.chain.bad === 0;
+  if (ok && m.initial !== null && m.final !== null) ok = Math.abs(r2(m.initial + sumAmt(u.tx)) - m.final) < 0.005;
+  return {state: ok ? "ok" : "bad"};
+}
+function readSmart(bank, ign){
+  const [fn, code] = BANKS[bank];
+  const notes = [];
+  const out = (method, tx, state, src) => ({
+    method, tx, state, notes,
+    meta: src ? src.meta : null,
+    pdfInitial: src ? (src.meta.initial === null ? 0 : src.meta.initial) : BP.initialBalance(S.lines),
+    pdfFinal: src ? src.meta.final : BP.finalBalance(S.lines)
+  });
+  const runUni = () => {
+    let u;
+    try { u = UNI.parse(S.pages); } catch (e) { console.error(e); u = {tx: [], meta: null}; }
+    u.ev = evalUni(u);
+    return u;
+  };
+  let tuned = null;
+  if (TUNED_FN.has(fn)) {
+    let tx = [];
+    try { tx = code === "033" ? BP.santander(S.lines, S.pages, ign) : BP[fn](S.lines, S.pages); } catch (e) { console.error(e); }
+    tuned = {tx, ev: tx.length ? evalTuned(tx, ign) : {state: "none"}};
+    if (tx.length && (ign || tuned.ev.state === "ok")) return out("tuned", tx, tuned.ev.state, null);
+  }
+  const u = runUni();
+  if (tuned && tuned.tx.length) {
+    if (u.ev.state === "ok") {
+      if (txKeys(tuned.tx) === txKeys(u.tx)) return out("tuned", tuned.tx, "ok", u);
+      notes.push(`O leiaute específico de ${bank} não fechou com os saldos do extrato; usei a leitura automática, que conferiu.`);
+      return out("uni", u.tx, "ok", u);
+    }
+    if (u.tx.length && S.detected !== bank) {
+      notes.push(`Este PDF não foi reconhecido como ${bank}; usei a leitura automática. Se o banco estiver certo, confira os lançamentos com o PDF.`);
+      return out("uni", u.tx, u.ev.state, u);
+    }
+    return out("tuned", tuned.tx, tuned.ev.state, null);
+  }
+  if (u.tx.length) {
+    if (tuned) notes.push(`O leiaute específico de ${bank} não encontrou lançamentos neste PDF; usei a leitura automática.`);
+    return out("uni", u.tx, u.ev.state, u);
+  }
+  let tx = [];
+  try { tx = BP.fallback(S.lines); } catch (e) { console.error(e); }
+  if (tx.length) notes.push("Nenhum leiaute em tabela foi reconhecido; usei a leitura linha a linha (último recurso). Confira cada lançamento com o PDF.");
+  return out("regex", tx, "none", null);
+}
+function ofxBankCode(p){
+  if (p.bankCode !== "000") return p.bankCode;
+  const c = ($("otherCode").value || "").replace(/\D/g, "");
+  return c ? c.padStart(3, "0").slice(-3) : "000";
+}
+
 function readExtract(){
-  const bank = $("bankSel").value, [fn, code] = BANKS[bank];
-  const ign = $("ignContaMax").checked;
-  let tx;
+  const bank = $("bankSel").value, code = BANKS[bank][1];
+  const ign = code === "033" && $("ignContaMax").checked;
+  let r;
   try {
-    tx = code === "033" ? BP.santander(S.lines, S.pages, ign) : BP[fn](S.lines, S.pages);
+    r = readSmart(bank, ign);
   } catch (e) {
     console.error(e);
     $("readMsg").innerHTML = `<div class="msg err">Erro ao processar o PDF: ${esc(e.message || e)}</div>`;
     return;
   }
+  const tx = r.tx;
   if (!tx.length) {
     S.parsed = null; $("result").hidden = true;
-    $("readMsg").innerHTML = '<div class="msg err">Nenhum lançamento identificado. Veja as linhas extraídas abaixo para diagnóstico.</div><details open><summary>🔍 Linhas extraídas (primeiras 80)</summary><pre>' +
+    $("readMsg").innerHTML = (S.lines.length ? '<div class="msg err">Nenhum lançamento identificado. Veja as linhas extraídas abaixo para diagnóstico.</div>' : '<div class="msg err">Este PDF não tem texto selecionável (parece uma imagem digitalizada), por isso não há o que ler. Baixe o extrato em PDF direto do internet banking.</div>') + '<details open><summary>🔍 Linhas extraídas (primeiras 80)</summary><pre>' +
       esc(S.lines.slice(0, 80).map((l, i) => String(i).padStart(3, "0") + ": " + l).join("\n")) + "</pre></details>";
     renderStepper(); return;
   }
   tx.sort((a, b) => a.date - b.date);
   const [branch, acct] = BP.account(S.lines);
-  S.parsed = {tx, bank, bankCode: code, ign, branch, acct,
-    pdfInitial: BP.initialBalance(S.lines), pdfFinal: BP.finalBalance(S.lines)};
+  S.parsed = {tx, bank, bankCode: code, ign, branch, acct, pdfInitial: r.pdfInitial, pdfFinal: r.pdfFinal,
+    method: r.method, state: r.state, meta: r.meta, notes: r.notes};
   S.cfg = buildConfig(tx);
   S.selGroups = new Set(); S.selItems = new Set();
   $("readMsg").innerHTML = "";
@@ -841,16 +1617,43 @@ function totals(){
   return {initial, cr, db, final: initial + cr + db};
 }
 
+const ROLE_TXT = {A: "valor único (entradas e saídas na mesma coluna)", AS: "valor + saldo", C: "somente créditos", D: "somente débitos", CS: "crédito + saldo", DS: "débito + saldo", CD: "crédito + débito", DC: "débito + crédito", CDS: "crédito + débito + saldo", DCS: "débito + crédito + saldo"};
+const HOW_TXT = {col: "colunas de crédito/débito", hint: "sinal no próprio valor", sect: "seções de entradas/saídas", conv: "convenção do extrato", tipo: "palavra Crédito/Débito", chain: "encadeamento dos saldos", guess: "presumido pela descrição"};
+function reconHtml(p, t){
+  const m = p.meta, guesses = p.tx.filter(x => x.guess).length;
+  let h = p.notes.map(n => `<div class="msg warn">${esc(n)}</div>`).join("");
+  if (p.pdfFinal !== null) {
+    h += Math.abs(t.final - p.pdfFinal) < 0.005
+      ? `<div class="check ok">✅ Conferência: o saldo final calculado (${brlPlain(t.final)}) bate com o saldo final do extrato${m && p.state === "ok" ? ` — ${m.chain.ok} ponto(s) de saldo conferido(s) ao longo do extrato` : ""}.</div>`
+      : `<div class="check warn">⚠️ Conferência: o saldo calculado (${brlPlain(t.final)}) difere do saldo final do extrato (${brlPlain(p.pdfFinal)}). Verifique o saldo inicial${p.bank === "Santander (033)" ? " e a opção do ContaMax" : ""}.</div>`;
+  } else h += '<div class="check info">ℹ️ Este extrato não traz saldos que permitam conferir os lançamentos automaticamente. Compare os totais de entradas e saídas acima com o PDF antes de importar.</div>';
+  if (m && m.bads.length && p.state === "bad") {
+    h += '<div class="msg warn">Pontos em que o saldo do extrato não fechou: ' + m.bads.slice(0, 4).map(b => `${b.at ? String(b.at.d).padStart(2, "0") + "/" + String(b.at.m).padStart(2, "0") + " (" + esc(b.at.t) + ")" : "início"} → diferença de ${brlPlain(b.T)}`).join("; ") + ". Revise os lançamentos próximos a esses pontos.</div>";
+  }
+  if (m && m.regress) h += `<div class="msg warn">⚠️ As datas voltam no tempo ${m.regress} vez(es) (por exemplo, de ${dmy(m.regressAt.from)} para ${dmy(m.regressAt.to)}). O PDF parece reunir mais de um extrato (outro mês ou outra conta). Envie um extrato por vez para que o OFX e o saldo fiquem corretos.</div>`;
+  if (guesses) h += `<div class="msg warn">⚠️ ${guesses} lançamento(s) tiveram o tipo (entrada/saída) presumido pela descrição, pois o PDF não indica o sinal. Eles aparecem marcados com ⚠ em “Lançamentos lidos do extrato”. Confira antes de importar.</div>`;
+  return h;
+}
+function readInfoHtml(p){
+  const m = p.meta;
+  const rows = [["Método", p.method === "tuned" ? `leiaute específico (${esc(p.bank)}), validado com extratos reais` : p.method === "uni" ? "leitura automática por colunas e saldos" : "leitura linha a linha (último recurso)"]];
+  if (m) {
+    rows.push(["Colunas de valores", ROLE_TXT[m.roles] || esc(m.roles)]);
+    rows.push(["Ordem do extrato", m.reversed ? "mais recente primeiro (invertida na leitura)" : "mais antigo primeiro"]);
+    rows.push(["Tipo definido por", Object.entries(m.how).map(([k, v]) => `${HOW_TXT[k] || k}: ${v}`).join(" · ")]);
+    rows.push(["Conferência de saldos", `${m.chain.ok} ok · ${m.chain.bad} divergente(s)`]);
+  }
+  rows.push(["Lançamentos lidos", String(p.tx.length)]);
+  return `<details><summary>🔎 Como o extrato foi lido</summary><table style="margin-top:8px">${rows.map(([k, v]) => `<tr><td style="white-space:nowrap;color:var(--mut)">${k}</td><td>${v}</td></tr>`).join("")}</table></details>`;
+}
+
 function renderResult(){
   if (!S.parsed) return;
   const p = S.parsed, t = totals();
   $("cards").innerHTML = [["", "Saldo inicial", t.initial], ["in", "Entradas (créditos)", t.cr], ["out", "Saídas (débitos)", Math.abs(t.db)], ["bal", "Saldo final", t.final]]
     .map(([c, l, v]) => `<div class="card ${c}"><div class="l">${l}</div><div class="v">${brlPlain(v)}</div></div>`).join("");
-  if (p.pdfFinal !== null) {
-    $("recon").innerHTML = Math.abs(t.final - p.pdfFinal) < 0.005
-      ? `<div class="check ok">✅ Conferência: o saldo final calculado (${brlPlain(t.final)}) bate com o saldo final do extrato.</div>`
-      : `<div class="check warn">⚠️ Conferência: o saldo calculado (${brlPlain(t.final)}) difere do saldo final do extrato (${brlPlain(p.pdfFinal)}). Verifique o saldo inicial${p.bank === "Santander (033)" ? " e a opção do ContaMax" : ""}.</div>`;
-  } else $("recon").innerHTML = "";
+  $("recon").innerHTML = reconHtml(p, t);
+  $("readInfo").innerHTML = readInfoHtml(p);
   renderStale();
   renderSelList(); renderTable(); renderTx(); refreshDownloads();
 }
@@ -963,7 +1766,7 @@ function renderTx(){
   const tx = S.parsed.tx;
   $("txSummary").textContent = `📋 Lançamentos lidos do extrato (${tx.length})`;
   $("txTable").innerHTML = "<thead><tr><th>Data</th><th>Descrição</th><th>Tipo</th><th>Valor (R$)</th></tr></thead><tbody>" +
-    tx.map(t => `<tr><td>${dmy(t.date)}</td><td>${esc(t.description)}</td><td>${t.amount > 0 ? "Entrada" : "Saída"}</td><td class="num ${t.amount > 0 ? "pos" : "neg"}">${brlPlain(t.amount)}</td></tr>`).join("") + "</tbody>";
+    tx.map(t => `<tr><td>${dmy(t.date)}</td><td>${esc(t.description)}</td><td>${t.amount > 0 ? "Entrada" : "Saída"}${t.guess ? ' <span class="guess" title="Tipo presumido pela descrição — confira no PDF">⚠</span>' : ""}</td><td class="num ${t.amount > 0 ? "pos" : "neg"}">${brlPlain(t.amount)}</td></tr>`).join("") + "</tbody>";
 }
 
 /* ── downloads ── */
@@ -1035,7 +1838,7 @@ function refreshDownloads(){
 
   $("dlOfx").addEventListener("click", () => {
     const p = S.parsed; if (!p) return;
-    download(S.fileName.replace(/\.pdf$/i, "") + ".ofx", toCp1252(generateOfx(p.tx, p.bankCode, p.acct, p.branch)), "application/x-ofx");
+    download(S.fileName.replace(/\.pdf$/i, "") + ".ofx", toCp1252(generateOfx(p.tx, ofxBankCode(p), p.acct, p.branch)), "application/x-ofx");
   });
   $("dlCsv").addEventListener("click", () => {
     const p = S.parsed; if (!p) return;
@@ -1050,7 +1853,7 @@ function refreshDownloads(){
   renderBankPill(); renderStepper();
 })();
 
-window.App = {BP, S, BANKS, detectBank, extractPages, pagesToLines, buildConfig, buildTxt, generateOfx, prefixKey, toCp1252, onFile, readExtract};
+window.App = {BP, UNI, S, BANKS, detectBank, extractPages, pagesToLines, buildConfig, buildTxt, generateOfx, prefixKey, toCp1252, onFile, readExtract, readSmart};
 </script>
 </body>
 </html>
